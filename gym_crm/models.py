@@ -164,3 +164,61 @@ class CrmSyncConfig(models.Model):
     @classmethod
     def load(cls):
         return cls.objects.order_by('pk').first() or cls(pk=1)
+
+
+ENQUIRY_STATUS_CHOICES = (
+    ('NEW', 'New'),
+    ('CONTACTED', 'Contacted'),
+    ('CONVERTED', 'Converted to lead'),
+    ('CLOSED', 'Closed'),
+)
+ENQUIRY_OPEN_STATUSES = ('NEW', 'CONTACTED')
+ENQUIRY_LANGUAGES = {'ml': 'Malayalam', 'en': 'English', 'hi': 'Hindi', 'ta': 'Tamil'}
+
+
+class WebsiteEnquiry(models.Model):
+    """A "Free demo" request from the marketing website.
+
+    Kept apart from GymLead: the super admin reviews it first and converts the
+    real ones into a lead, which is what syncs to ByteBoot Day.
+    """
+
+    name = models.CharField(max_length=255)
+    gym_name = models.CharField(max_length=255)
+    phone = models.CharField(max_length=50, db_index=True)
+    city = models.CharField(max_length=255, blank=True)
+    language = models.CharField(max_length=5, blank=True, help_text='Website language the visitor used')
+    status = models.CharField(max_length=20, choices=ENQUIRY_STATUS_CHOICES, default='NEW')
+    request_count = models.PositiveIntegerField(default=1)
+    last_requested_at = models.DateTimeField(default=timezone.now)
+    admin_notes = models.TextField(blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    lead = models.ForeignKey(GymLead, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='website_enquiries')
+    converted_at = models.DateTimeField(null=True, blank=True)
+    converted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                     null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-last_requested_at']
+        verbose_name_plural = 'website enquiries'
+        indexes = [models.Index(fields=['status', '-last_requested_at'])]
+
+    def __str__(self):
+        return f"{self.gym_name} ({self.name}) - {self.get_status_display()}"
+
+    @property
+    def is_open(self):
+        return self.status in ENQUIRY_OPEN_STATUSES
+
+    @property
+    def language_name(self):
+        return ENQUIRY_LANGUAGES.get(self.language, self.language)
+
+    @property
+    def whatsapp_number(self):
+        digits = ''.join(ch for ch in self.phone if ch.isdigit())
+        return f'91{digits}' if len(digits) == 10 else digits

@@ -1,0 +1,149 @@
+{% extends 'admin/console_base.html' %}
+{% load crm_tags %}
+
+{% block title %}Website enquiries{% endblock %}
+
+{% block extra_css %}
+<style>
+    .enq-search { display: flex; gap: .75rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
+    .enq-search .crm-search { position: relative; flex: 1; max-width: 480px; }
+    .enq-search .crm-search i { position: absolute; left: .8rem; top: 50%; transform: translateY(-50%); color: var(--ink-2); }
+    .enq-search .crm-search input { padding-left: 2.2rem; }
+    .enq-table td { vertical-align: middle; }
+    .enq-gym { font-weight: 800; color: var(--ink); }
+    .enq-contact { display: inline-flex; gap: .35rem; margin-top: .3rem; }
+    .enq-contact a { display: inline-flex; align-items: center; gap: .25rem; font-size: .78rem; font-weight: 700; text-decoration: none; padding: .15rem .55rem; border-radius: 99px; background: var(--neutral-bg); color: var(--ink); }
+    .enq-contact a.wa { background: #e7f7ee; color: #128c4a; }
+    .enq-repeat { display: inline-block; margin-left: .35rem; font-size: .72rem; font-weight: 800; color: var(--warn); background: var(--warn-bg); border-radius: 99px; padding: .05rem .45rem; }
+    .enq-notes { white-space: pre-line; font-size: .78rem; color: var(--ink-2); max-width: 340px; margin-top: .25rem; }
+    .enq-actions { display: inline-flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+    .enq-actions form { display: inline; }
+    .enq-actions .btn { white-space: nowrap; }
+    @media (max-width: 575.98px) { .enq-actions { justify-content: flex-start; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Website enquiries</h1>
+        <p>"Free demo" requests from the website. Call or WhatsApp them, then convert the real ones into a Gym CRM lead{% if sync_configured %}, which also sends them to ByteBoot Day{% endif %}.</p>
+    </div>
+    <a href="{% url 'gym-crm' %}" class="btn btn-soft"><i class="bi bi-funnel me-1"></i> Open Gym CRM</a>
+</div>
+
+{% if not sync_configured %}
+<div class="note mb-3"><i class="bi bi-plug"></i><div>ByteBoot Day sync is off. Converted leads are saved in the Gym CRM and will sync once it is on in <a href="{% url 'admin-settings' %}?tab=integrations">Settings › Integrations</a>.</div></div>
+{% endif %}
+
+<section class="panel h-auto">
+    <ul class="nav seg">
+        {% for key, label, count in tabs %}
+        <li class="nav-item"><a class="nav-link {% if tab == key %}active{% endif %}" {% if tab == key %}aria-current="page"{% endif %} href="{% qs tab=key %}">{{ label }} ({{ count }})</a></li>
+        {% endfor %}
+    </ul>
+
+    <form method="get" class="enq-search" role="search">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <div class="crm-search"><i class="bi bi-search" aria-hidden="true"></i>
+            <label class="visually-hidden" for="f-q">Search enquiries</label>
+            <input id="f-q" type="search" name="q" value="{{ q }}" class="form-control" placeholder="Name, gym, phone or city">
+        </div>
+        <button class="btn btn-brand" type="submit">Search</button>
+        {% if q %}<a class="btn btn-soft" href="?tab={{ tab }}">Clear</a>{% endif %}
+    </form>
+
+    {% if enquiries %}
+    <div class="table-responsive"><table class="table table-hover table-stack enq-table mb-0">
+        <thead><tr>
+            <th>Gym &amp; contact</th>
+            <th>City / language</th>
+            <th>Received</th>
+            <th>Status</th>
+            <th class="text-end"><span class="visually-hidden">Actions</span></th>
+        </tr></thead>
+        <tbody>
+        {% for e in enquiries %}
+            <tr>
+                <td>
+                    <div class="enq-gym">{{ e.gym_name }}{% if e.request_count > 1 %}<span class="enq-repeat" title="Asked {{ e.request_count }} times">×{{ e.request_count }}</span>{% endif %}</div>
+                    <div>{{ e.name }} · <span class="cell-sub">{{ e.phone }}</span></div>
+                    <div class="enq-contact">
+                        <a href="tel:{{ e.phone }}" aria-label="Call {{ e.name }}"><i class="bi bi-telephone"></i> Call</a>
+                        <a class="wa" href="https://wa.me/{{ e.whatsapp_number }}" target="_blank" rel="noopener" aria-label="WhatsApp {{ e.name }}"><i class="bi bi-whatsapp"></i> WhatsApp</a>
+                    </div>
+                    {% if e.admin_notes %}<div class="enq-notes">{{ e.admin_notes }}</div>{% endif %}
+                </td>
+                <td data-label="City / language"><div><div>{{ e.city|default:"-" }}</div><div class="cell-sub">{{ e.language_name|default:"" }}</div></div></td>
+                <td data-label="Received"><div>
+                    <div class="text-nowrap">{{ e.last_requested_at|date:"d M Y, H:i" }}</div>
+                    <div class="cell-sub">{{ e.last_requested_at|timesince }} ago</div>
+                </div></td>
+                <td data-label="Status">
+                    {% if e.status == 'NEW' %}<span class="pill warning">New</span>
+                    {% elif e.status == 'CONTACTED' %}<span class="pill neutral">Contacted</span>
+                    {% elif e.status == 'CONVERTED' %}<span class="pill success">Converted</span>
+                        {% if e.lead %}<div class="cell-sub mt-1"><a href="{% url 'gym-crm-lead-detail' e.lead.pk %}">{{ e.lead.lead_number }}</a></div>{% endif %}
+                    {% else %}<span class="pill danger">Closed</span>{% endif %}
+                </td>
+                <td class="text-end">
+                    <div class="enq-actions">
+                    {% if e.is_open %}
+                        <a class="btn btn-brand btn-sm" href="{% url 'web-enquiry-convert' e.pk %}">Convert to lead</a>
+                        {% if e.status == 'NEW' %}
+                        <form method="post" action="{% url 'web-enquiry-status' e.pk %}">{% csrf_token %}
+                            <input type="hidden" name="action" value="contacted"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button class="btn btn-soft btn-sm" type="submit">Mark contacted</button>
+                        </form>
+                        {% endif %}
+                        <form method="post" action="{% url 'web-enquiry-status' e.pk %}" data-close-form>{% csrf_token %}
+                            <input type="hidden" name="action" value="close"><input type="hidden" name="note" value="">
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button class="btn btn-soft btn-sm" type="submit" title="Not interested, spam or duplicate">Close</button>
+                        </form>
+                    {% elif e.status == 'CLOSED' %}
+                        <form method="post" action="{% url 'web-enquiry-status' e.pk %}">{% csrf_token %}
+                            <input type="hidden" name="action" value="reopen"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button class="btn btn-soft btn-sm" type="submit">Reopen</button>
+                        </form>
+                    {% elif e.lead %}
+                        <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-lead-detail' e.lead.pk %}">Open lead <i class="bi bi-chevron-right"></i></a>
+                    {% endif %}
+                    </div>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+
+    {% if page.has_other_pages %}
+    <div class="crm-foot d-flex justify-content-end p-3 border-top">
+        <ul class="pagination pagination-sm mb-0">
+            {% if page.has_previous %}<li class="page-item"><a class="page-link" href="{% qs page=page.previous_page_number %}" aria-label="Previous page"><i class="bi bi-chevron-left"></i></a></li>{% endif %}
+            <li class="page-item disabled"><span class="page-link">Page {{ page.number }} of {{ page.paginator.num_pages }}</span></li>
+            {% if page.has_next %}<li class="page-item"><a class="page-link" href="{% qs page=page.next_page_number %}" aria-label="Next page"><i class="bi bi-chevron-right"></i></a></li>{% endif %}
+        </ul>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty"><i class="bi bi-globe2"></i>
+        {% if q %}No enquiries match "{{ q }}". <a href="?tab={{ tab }}">Clear search</a>
+        {% elif tab == 'new' %}No new website enquiries. New "Free demo" requests from the website appear here.
+        {% else %}Nothing here yet.{% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    // Closing asks for an optional reason, kept in the enquiry notes.
+    document.querySelectorAll('[data-close-form]').forEach(form => form.addEventListener('submit', e => {
+        const reason = window.prompt('Close this enquiry? Add a reason (optional): not interested, spam, duplicate…', '');
+        if (reason === null) { e.preventDefault(); return; }
+        form.querySelector('input[name="note"]').value = reason;
+    }));
+})();
+</script>
+{% endblock %}

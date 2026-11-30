@@ -8,6 +8,7 @@ from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 from home import views_admin
+from gym_crm import website as crm_website
 
 
 # Swagger Configuration
@@ -65,6 +66,8 @@ urlpatterns = [
     path('auth/users/', include('home.urls')),
     path('auth/users/dashboard/crm/', include('gym_crm.urls')),
     path('crm-sync/', include('gym_crm.api_urls')),
+    # Public: "Free demo" form on the landing page -> Gym CRM lead
+    path('website/demo-request/', crm_website.demo_request, name='website-demo-request'),
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     # path('api/v1/applications/', include('applications.urls')),
     path('v1/finance/', include('finance.urls')),

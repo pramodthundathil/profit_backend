@@ -10,7 +10,7 @@ from django.utils import timezone
 from home.models import CustomUser, GymOffice
 
 from . import services, sync
-from .models import GymLead
+from .models import GymLead, WebsiteEnquiry
 
 TOKEN = 'test-token'
 
@@ -466,3 +466,158 @@ class SyncErrorReportingTests(LiveServerHardeningTests):
         self.assertIn('User-Agent sent:  ProFit-CRM-Sync', text)
         self.assertIn('HTTP 403', text)
         self.assertIn('Cloudflare blocked', text)
+
+
+
+class WebsiteEnquiryEndpointTests(TestCase):
+    """The landing page "Free demo" form stores enquiries, not leads."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.url = reverse('website-demo-request')
+
+    def post(self, ip='10.0.0.1', **data):
+        body = dict(name='Arun Kumar', gym='Power House Fitness', phone='98765 43210', city='Kochi', lang='ml')
+        body.update(data)
+        return self.client.post(self.url, json.dumps(body), content_type='application/json', REMOTE_ADDR=ip)
+
+    def test_creates_new_enquiry_and_no_lead(self):
+        self.assertEqual(self.post().status_code, 201)
+        e = WebsiteEnquiry.objects.get()
+        self.assertEqual((e.gym_name, e.name, e.phone, e.city, e.language, e.status),
+                         ('Power House Fitness', 'Arun Kumar', '9876543210', 'Kochi', 'ml', 'NEW'))
+        self.assertEqual(e.ip_address, '10.0.0.1')
+        self.assertFalse(GymLead.objects.exists())
+
+    def test_repeat_request_bumps_open_enquiry_and_resurfaces_it(self):
+        self.post()
+        WebsiteEnquiry.objects.update(status='CONTACTED')
+        self.assertEqual(self.post(phone='9876543210', gym='Power House Gym').status_code, 200)
+        e = WebsiteEnquiry.objects.get()
+        self.assertEqual((e.request_count, e.status), (2, 'NEW'))
+        self.assertIn('Power House Gym', e.admin_notes)
+
+    def test_closed_or_converted_enquiry_gets_a_fresh_one(self):
+        self.post()
+        WebsiteEnquiry.objects.update(status='CLOSED')
+        self.assertEqual(self.post().status_code, 201)
+        self.assertEqual(WebsiteEnquiry.objects.count(), 2)
+
+    def test_validation_errors(self):
+        response = self.post(name='', gym=' ', phone='123')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.json()['fields']), {'name', 'gym', 'phone'})
+        self.assertFalse(WebsiteEnquiry.objects.exists())
+
+    def test_rejects_non_json_and_get(self):
+        self.assertEqual(self.client.post(self.url, 'nope', content_type='application/json').status_code, 400)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_honeypot_is_silently_dropped(self):
+        self.assertEqual(self.post(website='http://spam.example').status_code, 200)
+        self.assertFalse(WebsiteEnquiry.objects.exists())
+
+    def test_rate_limited_per_ip(self):
+        for i in range(5):
+            self.assertIn(self.post(phone=f'98765432{i:02d}').status_code, (200, 201))
+        self.assertEqual(self.post(phone='9876543299').status_code, 429)
+        self.assertEqual(self.post(ip='10.0.0.2', phone='9876543299').status_code, 201)
+
+
+class WebsiteEnquiryAdminTests(TestCase):
+    def setUp(self):
+        # Never reach a real ByteBoot Day from tests, whatever this machine's .env says.
+        patcher = mock.patch.object(sync, 'is_configured', return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.admin = CustomUser.objects.create_user(email='boss@example.com', password='pw', role='admin',
+                                                    phone_number='9000000001')
+        self.client.force_login(self.admin)
+        self.enquiry = WebsiteEnquiry.objects.create(name='Arun', gym_name='Power House', phone='9876543210',
+                                                     city='Kochi', language='ta')
+
+    def convert_data(self, **extra):
+        data = dict(gym_name='Power House Fitness', contact_person='Arun', phone='9876543210', email='',
+                    address='Kochi', source='Website', priority='HIGH', status='NEW', estimated_value='15000',
+                    assigned_to_name='Boss', next_followup_date='', notes='From website', lost_reason='')
+        data.update(extra)
+        return data
+
+    def test_inbox_lists_enquiry_and_badge_counts_new(self):
+        response = self.client.get(reverse('web-enquiries'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Power House')
+        self.assertContains(response, 'Convert to lead')
+        self.assertEqual(response.context['new_website_enquiries'], 1)
+
+    def test_non_admin_is_redirected(self):
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('web-enquiries')).status_code, 302)
+
+    def test_convert_page_prefills_lead_form(self):
+        response = self.client.get(reverse('web-enquiry-convert', args=[self.enquiry.pk]))
+        form = response.context['form']
+        self.assertEqual(form.initial['gym_name'], 'Power House')
+        self.assertEqual(form.initial['source'], 'Website')
+        self.assertIn('Website language: Tamil', form.initial['notes'])
+
+    def test_convert_creates_lead_queues_sync_and_closes_enquiry(self):
+        response = self.client.post(reverse('web-enquiry-convert', args=[self.enquiry.pk]), self.convert_data())
+        lead = GymLead.objects.get()
+        self.assertRedirects(response, reverse('gym-crm-lead-detail', args=[lead.pk]), fetch_redirect_response=False)
+        self.assertEqual((lead.gym_name, lead.source, lead.origin, lead.created_by), ('Power House Fitness', 'Website', 'PROFIT', self.admin))
+        self.assertTrue(lead.needs_sync)  # picked up by ByteBoot Day sync
+        self.assertIn(f'website enquiry #{self.enquiry.pk}', lead.followups.get().summary)
+        self.enquiry.refresh_from_db()
+        self.assertEqual((self.enquiry.status, self.enquiry.lead, self.enquiry.converted_by), ('CONVERTED', lead, self.admin))
+
+    def test_convert_pushes_to_byteboot_when_sync_is_on(self):
+        with mock.patch.object(sync, 'is_configured', return_value=True), \
+                mock.patch.object(sync, 'push_lead', return_value=True) as push:
+            self.client.post(reverse('web-enquiry-convert', args=[self.enquiry.pk]), self.convert_data())
+        push.assert_called_once_with(GymLead.objects.get())
+
+    def test_converted_enquiry_cannot_be_converted_twice(self):
+        self.client.post(reverse('web-enquiry-convert', args=[self.enquiry.pk]), self.convert_data())
+        self.client.post(reverse('web-enquiry-convert', args=[self.enquiry.pk]), self.convert_data())
+        self.assertEqual(GymLead.objects.count(), 1)
+
+    def test_attach_to_existing_open_lead(self):
+        lead = make_lead(phone='+91 98765 43210')
+        page = self.client.get(reverse('web-enquiry-convert', args=[self.enquiry.pk]))
+        self.assertEqual(list(page.context['matches']), [lead])
+        self.client.post(reverse('web-enquiry-attach', args=[self.enquiry.pk, lead.pk]))
+        self.assertEqual(GymLead.objects.count(), 1)
+        lead.refresh_from_db()
+        self.assertTrue(lead.needs_sync)
+        self.assertIn('added to this lead', lead.followups.get().summary)
+        self.enquiry.refresh_from_db()
+        self.assertEqual((self.enquiry.status, self.enquiry.lead), ('CONVERTED', lead))
+
+    def test_cannot_attach_to_closed_lead(self):
+        lead = make_lead(phone='9876543210', status='LOST')
+        self.client.post(reverse('web-enquiry-attach', args=[self.enquiry.pk, lead.pk]))
+        self.enquiry.refresh_from_db()
+        self.assertEqual(self.enquiry.status, 'NEW')
+
+    def test_status_actions(self):
+        url = reverse('web-enquiry-status', args=[self.enquiry.pk])
+        self.client.post(url, {'action': 'contacted'})
+        self.enquiry.refresh_from_db()
+        self.assertEqual(self.enquiry.status, 'CONTACTED')
+        self.client.post(url, {'action': 'close', 'note': 'Spam'})
+        self.enquiry.refresh_from_db()
+        self.assertEqual(self.enquiry.status, 'CLOSED')
+        self.assertIn('Spam', self.enquiry.admin_notes)
+        self.client.post(url, {'action': 'contacted'})  # not allowed from closed
+        self.enquiry.refresh_from_db()
+        self.assertEqual(self.enquiry.status, 'CLOSED')
+        self.client.post(url, {'action': 'reopen'})
+        self.enquiry.refresh_from_db()
+        self.assertEqual(self.enquiry.status, 'NEW')
+
+    def test_status_redirect_ignores_external_next(self):
+        response = self.client.post(reverse('web-enquiry-status', args=[self.enquiry.pk]),
+                                    {'action': 'contacted', 'next': 'https://evil.example/'})
+        self.assertRedirects(response, reverse('web-enquiries'), fetch_redirect_response=False)
