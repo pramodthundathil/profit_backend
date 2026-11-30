@@ -64,6 +64,7 @@ urlpatterns = [
 
     # admin dashboard urls
     path('dashboard/', views_admin.admin_dashboard, name='admin-dashboard'),
+    path('dashboard/settings/', views_admin.admin_settings, name='admin-settings'),
     path("signout",views_admin.signout,name="signout"),
 
     path('dashboard/gym-office-list/', views_admin.gym_office_list, name='gym-office-list'),

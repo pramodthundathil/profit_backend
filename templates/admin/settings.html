@@ -1,0 +1,112 @@
+{% extends 'admin/console_base.html' %}
+
+{% block title %}Settings{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div><h1>Settings</h1><p>Your profile, password and platform integrations.</p></div>
+</div>
+
+<section class="panel h-auto">
+    <ul class="nav seg">
+        {% for key, label in tabs %}
+        <li class="nav-item"><a class="nav-link {% if tab == key %}active{% endif %}" {% if tab == key %}aria-current="page"{% endif %} href="?tab={{ key }}">{{ label }}</a></li>
+        {% endfor %}
+    </ul>
+
+    {% if tab == 'profile' %}
+    <form method="post" class="form-wrap h-auto">
+        {% csrf_token %}
+        <input type="hidden" name="section" value="profile">
+        {% include "admin/partials/form_errors.html" with form=profile_form %}
+        <div class="form-section">
+            <h2>Profile</h2>
+            <div class="row g-3">
+                <div class="col-12 col-md-6"><label class="form-label">Email address</label><input class="form-control" value="{{ request.user.email }}" disabled><div class="form-text">Used to sign in. Contact a developer to change it.</div></div>
+                <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=profile_form.username %}</div>
+                <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=profile_form.phone_number %}</div>
+            </div>
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-brand">Save profile</button></div>
+    </form>
+
+    {% elif tab == 'security' %}
+    <form method="post" class="form-wrap h-auto">
+        {% csrf_token %}
+        <input type="hidden" name="section" value="security">
+        {% include "admin/partials/form_errors.html" with form=password_form %}
+        <div class="form-section">
+            <h2>Change password</h2>
+            <div class="row g-3">
+                <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=password_form.old_password label="Current password" %}</div>
+                <div class="w-100"></div>
+                <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=password_form.new_password1 label="New password" %}</div>
+                <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=password_form.new_password2 label="Confirm new password" %}</div>
+            </div>
+        </div>
+        <div class="form-actions"><button type="submit" class="btn btn-brand">Change password</button></div>
+    </form>
+
+    {% else %}
+    <div class="row g-3 p-3">
+        <div class="col-12 col-xl-7">
+            <form method="post" class="panel form-wrap h-auto">
+                {% csrf_token %}
+                <input type="hidden" name="section" value="integrations">
+                <div class="panel-head"><h2>ByteBoot Day CRM sync</h2>{% if sync_configured %}<span class="pill success">On</span>{% else %}<span class="pill neutral">Off</span>{% endif %}</div>
+                {% include "admin/partials/form_errors.html" with form=sync_form %}
+                {% if sync_from_env %}
+                <div class="form-section"><div class="note"><i class="bi bi-info-circle"></i><div>Sync is currently using the server environment variables. Saving here overrides them.</div></div></div>
+                {% endif %}
+                <div class="form-section">
+                    <p class="cell-sub mb-3">Keeps Gym CRM leads, follow-ups, trials and conversions the same in ByteBoot Day.</p>
+                    <div class="row g-3">
+                        <div class="col-12">{% include "admin/partials/field.html" with field=sync_form.byteboot_url help="The web address you open ByteBoot Day at, e.g. http://127.0.0.1:9000" %}</div>
+                        <div class="col-12">
+                            {% include "admin/partials/field.html" with field=sync_form.token help="Use exactly the same token in ByteBoot Day: Settings › Company Settings › Gym CRM." %}
+                            <button type="submit" name="generate_token" value="1" class="btn btn-soft btn-sm mt-2" formnovalidate><i class="bi bi-key me-1"></i> Generate new token</button>
+                        </div>
+                        <div class="col-12">{% include "admin/partials/switch.html" with field=sync_form.enabled label="Sync turned on" %}</div>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" name="test" value="1" class="btn btn-soft"><i class="bi bi-plug me-1"></i> Save and test connection</button>
+                    <button type="submit" class="btn btn-brand">Save</button>
+                </div>
+            </form>
+        </div>
+        <div class="col-12 col-xl-5">
+            <section class="panel mb-3">
+                <div class="panel-head"><h2>Sync leads</h2><a href="{% url 'gym-crm' %}" class="cell-sub">Open Gym CRM</a></div>
+                <div class="panel-body">
+                    <p>{{ sync_pending }} of {{ sync_total }} lead{{ sync_total|pluralize }} waiting to sync.</p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <form method="post" action="{% url 'gym-crm-sync-now' %}">{% csrf_token %}
+                            <input type="hidden" name="next" value="{% url 'admin-settings' %}?tab=integrations">
+                            <button type="submit" class="btn btn-brand" {% if not sync_configured %}disabled{% endif %}><i class="bi bi-arrow-repeat me-1"></i> Sync pending</button>
+                        </form>
+                        <form method="post" action="{% url 'gym-crm-sync-now' %}">{% csrf_token %}
+                            <input type="hidden" name="next" value="{% url 'admin-settings' %}?tab=integrations">
+                            <input type="hidden" name="scope" value="all">
+                            <button type="submit" class="btn btn-soft" {% if not sync_configured %}disabled{% endif %}>Resend all leads</button>
+                        </form>
+                    </div>
+                </div>
+            </section>
+            <section class="panel">
+                <div class="panel-head"><h2>Set up ByteBoot Day</h2></div>
+                <div class="panel-body">
+                    <ol class="mb-0 ps-3">
+                        <li class="mb-2">Generate a token here and save.</li>
+                        <li class="mb-2">In ByteBoot Day open <b>Settings › Company Settings</b> (<code>/settings/</code>), tick <b>Enable Gym CRM</b>.</li>
+                        <li class="mb-2">Enter this ProFit address: <code>{{ request.scheme }}://{{ request.get_host }}</code></li>
+                        <li class="mb-2">Paste the same token and save.</li>
+                        <li>Click <b>Save and test connection</b> on both sides.</li>
+                    </ol>
+                </div>
+            </section>
+        </div>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

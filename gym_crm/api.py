@@ -102,3 +102,12 @@ def lead_convert(request, data, uid):
         origin='BYTEBOOT',
     )
     return _result(lead, [followup])
+
+
+@sync_endpoint
+def lead_detach(request, data, uid):
+    lead = GymLead.objects.filter(sync_uid=uid).first()
+    if not lead:
+        return JsonResponse({'ok': True, 'missing': True})  # never reached ProFit; nothing to close
+    followup = services.detach_from_byteboot(lead, staff_name=data.get('staff_name') or '')
+    return _result(lead, [followup])

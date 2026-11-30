@@ -55,7 +55,7 @@
         <section class="panel">
             <div class="panel-head"><h2>ByteBoot Day sync</h2></div>
             <div class="panel-body">
-                {% if not sync_configured %}<span class="pill neutral">Off</span> <a href="{% url 'gym-crm-sync-settings' %}" class="ms-2">Set up sync</a>
+                {% if not sync_configured %}<span class="pill neutral">Off</span> <a href="{% url 'admin-settings' %}?tab=integrations" class="ms-2">Set up sync</a>
                 {% elif lead.needs_sync %}<span class="pill warning">Pending</span>
                 {% else %}<span class="pill success">Synced</span>{% endif %}
                 {% if lead.last_synced_at %}<div class="cell-sub mt-2">Last synced {{ lead.last_synced_at|date:"d M Y, h:i A" }}</div>{% endif %}

@@ -104,6 +104,7 @@ class CommentSerializer(serializers.ModelSerializer):
         model = InstructionComment
         fields = ['id', 'body', 'author_name', 'from_member', 'is_mine', 'created_at']
         read_only_fields = ['created_at']
+        ref_name = 'CoachingInstructionComment'  # distinct from community.CommentSerializer in Swagger
 
     def get_author_name(self, obj):
         if obj.author and obj.author.role == 'member':

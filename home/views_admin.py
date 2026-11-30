@@ -426,3 +426,94 @@ def migrate_legacy_data(request, gym_id):
         'form': form,
         'gym': gym
     })
+
+
+# ---------------------------------------------------------------- common settings
+
+from django import forms as dj_forms
+from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.forms import PasswordChangeForm
+
+
+class AdminProfileForm(dj_forms.ModelForm):
+    class Meta:
+        model = CustomUser
+        fields = ['username', 'phone_number']
+        labels = {'username': 'Display name', 'phone_number': 'Phone number'}
+        widgets = {
+            'username': dj_forms.TextInput(attrs={'class': 'form-control'}),
+            'phone_number': dj_forms.TextInput(attrs={'class': 'form-control'}),
+        }
+
+
+SETTINGS_TABS = (('profile', 'Profile'), ('security', 'Password'), ('integrations', 'Integrations'))
+
+
+@login_required
+@admin_only
+def admin_settings(request):
+    """Common super admin settings: profile, password and integrations (ByteBoot Day CRM sync)."""
+    import secrets
+    from django.urls import reverse
+    from gym_crm import sync
+    from gym_crm.forms import SyncConfigForm
+    from gym_crm.models import CrmSyncConfig, GymLead
+
+    tab = request.GET.get('tab', 'profile')
+    if tab not in dict(SETTINGS_TABS):
+        tab = 'profile'
+    section = request.POST.get('section') if request.method == 'POST' else None
+    here = lambda t: redirect(f"{reverse('admin-settings')}?tab={t}")
+
+    profile_form = AdminProfileForm(request.POST if section == 'profile' else None, instance=request.user)
+    password_form = PasswordChangeForm(request.user, request.POST if section == 'security' else None)
+    for field in password_form.fields.values():
+        field.widget.attrs['class'] = 'form-control'
+    config = CrmSyncConfig.load()
+    sync_form = SyncConfigForm(request.POST if section == 'integrations' and not request.POST.get('generate_token')
+                               else None, instance=config)
+
+    if section == 'profile':
+        tab = 'profile'
+        if profile_form.is_valid():
+            profile_form.save()
+            messages.success(request, 'Profile updated.')
+            return here('profile')
+    elif section == 'security':
+        tab = 'security'
+        if password_form.is_valid():
+            user = password_form.save()
+            update_session_auth_hash(request, user)
+            messages.success(request, 'Password changed.')
+            return here('security')
+    elif section == 'integrations':
+        tab = 'integrations'
+        if request.POST.get('generate_token'):
+            config.token = secrets.token_urlsafe(32)
+            url = request.POST.get('byteboot_url', config.byteboot_url).strip().rstrip('/')
+            if url.startswith(('http://', 'https://')) or not url:
+                config.byteboot_url = url
+            config.save()
+            messages.success(request, 'New token generated. Paste it into ByteBoot Day: Settings › Company Settings › Gym CRM.')
+            return here('integrations')
+        if sync_form.is_valid():
+            sync_form.save()
+            if request.POST.get('test'):
+                ok, message = sync.test_connection()
+                (messages.success if ok else messages.error)(request, message)
+            else:
+                messages.success(request, 'Integration settings saved.')
+            return here('integrations')
+
+    return render(request, 'admin/settings.html', {
+        'tab': tab,
+        'tabs': SETTINGS_TABS,
+        'profile_form': profile_form,
+        'password_form': password_form,
+        'sync_form': sync_form,
+        'sync_config': config,
+        'sync_configured': sync.is_configured(),
+        'sync_from_env': not config.pk and sync.is_configured(),
+        'sync_pending': GymLead.objects.filter(Q(needs_sync=True) | Q(followups__needs_sync=True)).distinct().count(),
+        'sync_total': GymLead.objects.count(),
+    })
