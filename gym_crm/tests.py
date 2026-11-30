@@ -372,3 +372,72 @@ class LeadListTests(TestCase):
             self.assertRedirects(r, reverse('gym-crm'), fetch_redirect_response=False)
             r = self.client.post(reverse('gym-crm-sync-now'), {'next': '/auth/users/dashboard/crm/?tab=all'})
             self.assertEqual(r['Location'], '/auth/users/dashboard/crm/?tab=all')
+
+
+class LiveServerHardeningTests(TestCase):
+    """Real HTTP against a tiny local server that behaves like Cloudflare / proxies in production."""
+
+    def serve(self, handler_fn):
+        import http.server, threading
+        seen = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                seen['ua'] = self.headers.get('User-Agent')
+                seen['x_token'] = self.headers.get('X-CRM-Sync-Token')
+                seen['method'] = 'POST'
+                handler_fn(self)
+
+            def do_GET(self):
+                seen['method'] = 'GET'
+                handler_fn(self)
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return f'http://127.0.0.1:{server.server_port}', seen
+
+    def configure(self, url):
+        from .models import CrmSyncConfig
+        CrmSyncConfig.objects.update_or_create(pk=1, defaults={'byteboot_url': url, 'token': 'tok', 'enabled': True})
+
+    def reply(self, code, body=b'', headers=()):
+        def fn(h):
+            h.send_response(code)
+            for k, v in headers:
+                h.send_header(k, v)
+            h.end_headers()
+            h.wfile.write(body)
+        return fn
+
+    def test_sends_user_agent_and_token_header(self):
+        url, seen = self.serve(self.reply(200, b'{"ok": true}'))
+        self.configure(url)
+        self.assertEqual(sync.test_connection(), (True, 'Connected to ByteBoot Day.'))
+        self.assertNotIn('Python-urllib', seen['ua'])
+        self.assertEqual(seen['x_token'], 'tok')
+
+    def test_cloudflare_block_is_explained(self):
+        url, _ = self.serve(self.reply(403, b'error code: 1010', [('Server', 'cloudflare')]))
+        self.configure(url)
+        ok, message = sync.test_connection()
+        self.assertFalse(ok)
+        self.assertIn('Cloudflare blocked', message)
+
+    def test_redirect_is_not_followed_as_get(self):
+        url, seen = self.serve(self.reply(301, headers=[('Location', 'https://example.test/crm-sync/ping/')]))
+        self.configure(url)
+        ok, message = sync.test_connection()
+        self.assertFalse(ok)
+        self.assertIn('https://', message)
+        self.assertEqual(seen['method'], 'POST')  # never re-sent as GET
+
+    @mock.patch.dict('os.environ', {'CRM_SYNC_TOKEN': TOKEN})
+    def test_inbound_accepts_x_token_when_authorization_is_stripped(self):
+        response = self.client.post(reverse('crm-sync-ping'), '{}', content_type='application/json',
+                                    HTTP_X_CRM_SYNC_TOKEN=TOKEN)
+        self.assertEqual(response.status_code, 200)

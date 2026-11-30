@@ -68,12 +68,13 @@ def test_connection():
     try:
         _post('ping/', {})
     except urllib.error.HTTPError as exc:
-        if exc.code == 401:
-            return False, 'ByteBoot Day rejected the token. Use the same token in both apps.'
-        if exc.code == 404:
-            return False, 'ByteBoot Day was reached, but its sync endpoint was not found. Check the address and that it is updated.'
-        return False, f'ByteBoot Day returned HTTP {exc.code}.'
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return False, describe_http_error(exc)
+    except urllib.error.URLError as exc:
+        reason = str(getattr(exc, 'reason', exc))
+        if 'CERTIFICATE_VERIFY_FAILED' in reason:
+            return False, f'ByteBoot Day\'s SSL certificate could not be verified ({reason}). Fix the certificate chain on that server.'
+        return False, f'Could not reach ByteBoot Day at {remote_url()}: {reason}. Check the address, DNS and that this server can make outbound HTTPS calls.'
+    except (OSError, ValueError) as exc:
         return False, f'Could not reach ByteBoot Day: {exc}'
     return True, 'Connected to ByteBoot Day.'
 
@@ -209,17 +210,66 @@ def apply_followup_payload(data):
 
 # ---------------------------------------------------------------- outbound
 
+# Cloudflare (and some WAFs) block Python's default "Python-urllib" user agent with
+# a 403 "error code: 1010", so identify ourselves explicitly.
+USER_AGENT = 'ProFit-CRM-Sync/1.0 (+server-to-server)'
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Don't follow redirects: urllib turns a redirected POST into a GET and drops the body."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f'Redirected to {newurl}', headers, fp)
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def _post(path, payload):
+    token = sync_token()
     request = urllib.request.Request(
         f"{remote_url()}/crm-sync/{path}",
         data=json.dumps(payload).encode(),
-        headers={'Content-Type': 'application/json', 'Authorization': f"Bearer {sync_token()}"},
+        headers={
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': USER_AGENT,
+            'Authorization': f"Bearer {token}",
+            # Some servers (Apache/mod_wsgi, certain proxies) strip Authorization.
+            'X-CRM-Sync-Token': token,
+        },
         method='POST',
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+    with _opener.open(request, timeout=TIMEOUT_SECONDS) as response:
         return json.loads(response.read() or b'{}')
 
 
+def describe_http_error(exc, other='ByteBoot Day'):
+    """A plain explanation of why the other server refused the call."""
+    try:
+        body = exc.read().decode(errors='replace')[:300]
+    except Exception:
+        body = ''
+    server = ' '.join(exc.headers.get_all('Server') or []).lower() if exc.headers else ''
+    location = exc.headers.get('Location', '') if exc.headers else ''
+    if exc.code in (301, 302, 303, 307, 308):
+        hint = ' Use the https:// address.' if location.startswith('https://') else ''
+        return f'{other} redirected the request to {location or "another address"}.{hint} Enter the final address in settings.'
+    if exc.code == 401:
+        return f'{other} rejected the token. Use exactly the same token in both apps.'
+    if exc.code == 403 and ('cloudflare' in server or 'error code' in body):
+        return (f'Cloudflare blocked the request before it reached {other} ({body.strip() or "403"}). '
+                f'Allow server-to-server calls to /crm-sync/ in Cloudflare (WAF skip rule or turn off Browser Integrity Check for that path).')
+    if exc.code == 403:
+        return f'{other} refused the request (403). A firewall or security rule is blocking /crm-sync/.'
+    if exc.code == 404:
+        return f'{other} was reached, but /crm-sync/ was not found. Deploy the latest code there and check the address.'
+    if exc.code == 405:
+        return f'{other} answered 405: the request arrived as GET. Usually an http→https redirect; use the https:// address.'
+    if exc.code == 503:
+        return f'{other} says sync is not configured there. Save the same token in its settings.'
+    if exc.code >= 500:
+        return f'{other} had a server error (HTTP {exc.code}). Check its error log; run migrations there if needed.'
+    return f'{other} returned HTTP {exc.code}.'
 def mark_changed(lead):
     """Record a local change so it wins over older remote data and gets pushed."""
     lead.changed_at = timezone.now()
