@@ -1,0 +1,93 @@
+{% extends 'admin/console_base.html' %}
+
+{% block title %}Convert enquiry · {{ enquiry.gym_name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .enq-card dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; margin: 0; }
+    .enq-card dt { color: var(--ink-2); font-weight: 600; }
+    .enq-card dd { margin: 0; white-space: pre-line; }
+    .match { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .75rem 0; border-top: 1px solid var(--line); }
+    .match:first-of-type { border-top: 0; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <nav aria-label="breadcrumb"><ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'web-enquiries' %}">Website enquiries</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Convert to lead</li>
+        </ol></nav>
+        <h1>Convert {{ enquiry.gym_name }}</h1>
+        <p>Check the details, then save. The lead goes into the Gym CRM{% if sync_configured %} and is sent to ByteBoot Day{% else %}; ByteBoot Day sync is off, so it will sync once it is on{% endif %}.</p>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-12 col-lg-4">
+        <section class="panel h-auto p-3 enq-card mb-3">
+            <h2 class="h6 fw-bold mb-3">Website enquiry #{{ enquiry.pk }}</h2>
+            <dl>
+                <dt>Contact</dt><dd>{{ enquiry.name }}</dd>
+                <dt>Phone</dt><dd><a href="tel:{{ enquiry.phone }}">{{ enquiry.phone }}</a> · <a href="https://wa.me/{{ enquiry.whatsapp_number }}" target="_blank" rel="noopener">WhatsApp</a></dd>
+                <dt>Gym</dt><dd>{{ enquiry.gym_name }}</dd>
+                <dt>City</dt><dd>{{ enquiry.city|default:"-" }}</dd>
+                <dt>Language</dt><dd>{{ enquiry.language_name|default:"-" }}</dd>
+                <dt>Received</dt><dd>{{ enquiry.created_at|date:"d M Y, H:i" }}{% if enquiry.request_count > 1 %} · asked {{ enquiry.request_count }} times{% endif %}</dd>
+                <dt>Status</dt><dd>{{ enquiry.get_status_display }}</dd>
+                {% if enquiry.admin_notes %}<dt>Notes</dt><dd>{{ enquiry.admin_notes }}</dd>{% endif %}
+            </dl>
+        </section>
+
+        {% if matches %}
+        <section class="panel h-auto p-3">
+            <h2 class="h6 fw-bold mb-1"><i class="bi bi-exclamation-triangle text-warning me-1"></i> Already a lead?</h2>
+            <p class="cell-sub mb-2">Open lead{{ matches|length|pluralize }} with this phone number. Add the enquiry to it instead of creating a duplicate.</p>
+            {% for lead in matches %}
+            <div class="match">
+                <div><a class="fw-bold" href="{% url 'gym-crm-lead-detail' lead.pk %}">{{ lead.gym_name }}</a>
+                    <div class="cell-sub">{{ lead.lead_number }} · {{ lead.contact_person }} · {{ lead.get_status_display }}</div></div>
+                <form method="post" action="{% url 'web-enquiry-attach' enquiry.pk lead.pk %}">{% csrf_token %}
+                    <button type="submit" class="btn btn-soft btn-sm">Add to this lead</button>
+                </form>
+            </div>
+            {% endfor %}
+        </section>
+        {% endif %}
+    </div>
+
+    <div class="col-12 col-lg-8">
+        <form method="post" class="panel form-wrap h-auto">
+            {% csrf_token %}
+            {% include "admin/partials/form_errors.html" %}
+            <div class="form-section">
+                <h2>Gym and contact</h2>
+                <div class="row g-3">
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.gym_name %}</div>
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.contact_person %}</div>
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.phone %}</div>
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.email %}</div>
+                    <div class="col-12">{% include "admin/partials/field.html" with field=form.address %}</div>
+                </div>
+            </div>
+            <div class="form-section">
+                <h2>Pipeline</h2>
+                <div class="row g-3">
+                    <div class="col-12 col-md-4">{% include "admin/partials/field.html" with field=form.status label="Stage" %}</div>
+                    <div class="col-12 col-md-4">{% include "admin/partials/field.html" with field=form.priority %}</div>
+                    <div class="col-12 col-md-4">{% include "admin/partials/field.html" with field=form.source %}</div>
+                    <div class="col-12 col-md-4">{% include "admin/partials/field.html" with field=form.estimated_value %}</div>
+                    <div class="col-12 col-md-4">{% include "admin/partials/field.html" with field=form.assigned_to_name %}</div>
+                    <div class="col-12 col-md-4">{% include "admin/partials/field.html" with field=form.next_followup_date %}</div>
+                    <div class="col-12">{% include "admin/partials/field.html" with field=form.notes %}</div>
+                </div>
+            </div>
+            <div class="form-actions">
+                <a href="{% url 'web-enquiries' %}" class="btn btn-soft">Cancel</a>
+                <button type="submit" class="btn btn-brand"><i class="bi bi-arrow-right-circle me-1"></i> Create lead{% if sync_configured %} &amp; send to ByteBoot Day{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

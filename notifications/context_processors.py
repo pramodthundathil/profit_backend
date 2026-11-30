@@ -3,6 +3,7 @@ import os
 from django.contrib.staticfiles import finders
 
 from home.platform_alerts import get_platform_alerts
+from gym_crm.models import WebsiteEnquiry
 from .models import Notification
 
 def _admin_css_version():
@@ -18,6 +19,7 @@ def notifications_processor(request):
         # Super Admin gets gym expiry/recharge alerts, not member notifications
         return {
             'platform_alerts': get_platform_alerts(request),
+            'new_website_enquiries': WebsiteEnquiry.objects.filter(status='NEW').count(),
             'admin_css_version': _admin_css_version(),
             'notifications': [],
             'unread_notifications_count': 0,

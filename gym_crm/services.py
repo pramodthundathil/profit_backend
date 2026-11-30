@@ -251,3 +251,80 @@ def detach_from_byteboot(lead, *, staff_name='', reason='Removed from the Gym CR
     lead.needs_sync = False
     lead.save()
     return _log(lead, f'Closed: {reason}', staff_name or 'ByteBoot Day', 'BYTEBOOT')
+
+
+# ---------------------------------------------------------------------------
+# Website enquiries -> leads
+# ---------------------------------------------------------------------------
+
+def enquiry_summary(enquiry):
+    lines = [f'Website free-demo enquiry #{enquiry.pk}',
+             f'Contact: {enquiry.name}', f'Phone: {enquiry.phone}']
+    if enquiry.city:
+        lines.append(f'City: {enquiry.city}')
+    if enquiry.language:
+        lines.append(f'Website language: {enquiry.language_name}')
+    if enquiry.request_count > 1:
+        lines.append(f'Requested {enquiry.request_count} times')
+    lines.append(f'Received: {timezone.localtime(enquiry.created_at):%d %b %Y %H:%M}')
+    if enquiry.admin_notes:
+        lines.append(f'Notes: {enquiry.admin_notes}')
+    return '\n'.join(lines)
+
+
+def matching_open_leads(enquiry):
+    from .models import GymLead
+    digits = re.sub(r'\D', '', enquiry.phone)[-10:]
+    if len(digits) < 10:
+        return []
+    # Saved numbers may contain spaces or a country code, so narrow down in SQL and compare digits here.
+    candidates = (GymLead.objects.exclude(status__in=('WON', 'LOST'))
+                  .filter(phone__contains=digits[-4:]).order_by('-created_at')[:200])
+    return [lead for lead in candidates if re.sub(r'\D', '', lead.phone).endswith(digits)]
+
+
+def _ensure_convertible(enquiry):
+    if not enquiry.is_open:
+        raise LeadActionError(f'This enquiry is already {enquiry.get_status_display().lower()}.')
+
+
+def _mark_converted(enquiry, lead, user):
+    enquiry.status = 'CONVERTED'
+    enquiry.lead = lead
+    enquiry.converted_at = timezone.now()
+    enquiry.converted_by = user
+    enquiry.save(update_fields=['status', 'lead', 'converted_at', 'converted_by', 'updated_at'])
+
+
+@transaction.atomic
+def convert_enquiry(enquiry, lead, *, user, staff_name=''):
+    """Save ``lead`` (an unsaved GymLead built from the enquiry) and close the enquiry as converted."""
+    from .models import WebsiteEnquiry
+    enquiry = WebsiteEnquiry.objects.select_for_update().get(pk=enquiry.pk)
+    _ensure_convertible(enquiry)
+    lead.created_by = user
+    lead.origin = 'PROFIT'
+    lead.changed_at = timezone.now()
+    lead.needs_sync = True
+    lead.save()
+    _log(lead, f'Lead created from website enquiry #{enquiry.pk}.\n{enquiry_summary(enquiry)}', staff_name)
+    _mark_converted(enquiry, lead, user)
+    return lead
+
+
+@transaction.atomic
+def attach_enquiry(enquiry, lead, *, user, staff_name=''):
+    """The visitor is already an open lead: record the enquiry on that lead instead of duplicating it."""
+    from .models import WebsiteEnquiry
+    enquiry = WebsiteEnquiry.objects.select_for_update().get(pk=enquiry.pk)
+    _ensure_convertible(enquiry)
+    if lead.status in ('WON', 'LOST'):
+        raise LeadActionError(f'Lead {lead.lead_number} is closed; create a new lead instead.')
+    _log(lead, f'Website enquiry #{enquiry.pk} added to this lead.\n{enquiry_summary(enquiry)}', staff_name)
+    now = timezone.now()
+    lead.next_followup_date = lead.next_followup_date or now
+    lead.changed_at = now
+    lead.needs_sync = True
+    lead.save(update_fields=['next_followup_date', 'changed_at', 'needs_sync', 'updated_at'])
+    _mark_converted(enquiry, lead, user)
+    return lead
