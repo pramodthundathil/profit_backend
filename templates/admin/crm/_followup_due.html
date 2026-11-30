@@ -1,0 +1,6 @@
+{% with state=lead.followup_state %}
+{% if state == 'closed' %}<span class="cell-sub">Closed</span>
+{% elif state == 'unscheduled' %}<span class="cell-sub">Not scheduled</span>
+{% else %}<div class="{% if state == 'overdue' %}text-danger fw-bold{% elif state == 'today' %}fw-bold{% endif %}">{{ lead.next_followup_date|date:"d M Y, h:i A" }}</div>
+<div class="cell-sub">{% if state == 'overdue' %}Overdue{% elif state == 'today' %}Due today{% else %}Upcoming{% endif %}</div>{% endif %}
+{% endwith %}

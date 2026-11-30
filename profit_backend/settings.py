@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     'member_api',
     'training',
     'community',
+    'gym_crm',
 ]
 
 MIDDLEWARE = [

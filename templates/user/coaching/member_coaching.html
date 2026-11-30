@@ -2,7 +2,7 @@
 
 {% block title %}Coaching | {{ member.full_name }}{% endblock %}
 {% block header_title %}{{ member.full_name }}{% endblock %}
-{% block header_subtitle %}{{ member.member_id }} · Food log and instructions{% endblock %}
+{% block header_subtitle %}{{ member.member_id }} · Coaching{% endblock %}
 
 {% block breadcrumb %}
 <nav aria-label="breadcrumb">
@@ -34,8 +34,55 @@
     .macro { font-size: .8rem; color: var(--pf-text-muted, #6c757d); }
     .rating-btn input { display: none; }
     .rating-btn span { cursor: pointer; }
-    .rating-btn input:checked + span { background: var(--bs-dark); color: #fff; }
+    .rating-btn input:checked + span { background: var(--pf-ink, #141414); color: var(--pf-ink-text, #fff); border-color: transparent !important; }
     .exercise-row td { padding: .35rem .5rem; }
+
+    .coach-profile { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+    .coach-avatar { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; background: var(--pf-gradient); color: var(--pf-on-gold, #141414);
+        display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.2rem; flex-shrink: 0; }
+    .coach-facts { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; font-size: .85rem; }
+    .coach-facts span { color: var(--pf-text-muted, #6c757d); }
+    .coach-facts strong { color: var(--pf-text); font-weight: 600; }
+
+    .kpi { height: 100%; }
+    .kpi .kpi-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--pf-text-muted, #6c757d); }
+    .kpi .kpi-value { font-size: 1.6rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .kpi .kpi-sub { font-size: .8rem; color: var(--pf-text-muted, #6c757d); }
+    .kpi-good { color: var(--pf-success); }
+    .kpi-warn { color: var(--pf-warning); }
+    .kpi-bad { color: var(--pf-danger); }
+
+    .heat { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 340px; }
+    .heat-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;
+        font-size: .78rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--pf-text-muted, #6c757d); cursor: default; }
+    .heat-cell.lvl-2, .heat-cell.lvl-3, .heat-cell.lvl-4 { color: #141414; }
+    .heat-month { font-size: .55rem; font-weight: 500; text-transform: uppercase; letter-spacing: .03em; margin-bottom: 1px; }
+    .heat-head { font-size: .7rem; text-align: center; color: var(--pf-text-muted, #6c757d); }
+    .heat-cell, .strip-cell { aspect-ratio: 1; border-radius: 4px; background: var(--pf-neutral-soft, #eff0f2); }
+    .lvl-1 { background: rgba(255, 184, 0, .25) !important; }
+    .lvl-2 { background: rgba(255, 184, 0, .5) !important; }
+    .lvl-3 { background: rgba(255, 160, 0, .8) !important; }
+    .lvl-4 { background: var(--pf-orange, #FF8C00) !important; }
+    .heat-cell.is-today { outline: 2px solid var(--pf-text); outline-offset: 1px; }
+    .heat-legend { display: flex; gap: 3px; align-items: center; font-size: .7rem; color: var(--pf-text-muted, #6c757d); }
+    .heat-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; background: var(--pf-neutral-soft, #eff0f2); }
+    .strip { display: grid; grid-template-columns: repeat(14, 1fr); gap: 3px; max-width: 360px; }
+    .strip-cell.before-start { opacity: .35; background: transparent; border: 1px dashed var(--pf-border); }
+
+    .macro-bars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
+    @media (max-width: 576px) { .macro-bars { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .macro-bar-label { font-size: .72rem; display: flex; justify-content: space-between; color: var(--pf-text-muted, #6c757d); }
+    .macro-bar-label strong { color: var(--pf-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .macro-bars .progress { height: 6px; }
+    .bar-on { background: var(--pf-success); }
+    .bar-under { background: var(--pf-accent, #FFB800); }
+    .bar-over { background: var(--pf-danger); }
+
+    .attention-item { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem 0; }
+    .attention-item + .attention-item { border-top: 1px solid var(--pf-border); }
+    .quick-reply { font-size: .75rem; }
+    .chart-box { position: relative; height: 260px; }
+    .tab-count { font-size: .7rem; margin-left: .35rem; }
 </style>
 {% endblock %}
 
@@ -44,12 +91,40 @@
 <div class="alert alert-info small"><i class="bi bi-info-circle me-1"></i>{{ member.first_name }} has no app login yet, so they cannot log meals or see instructions. Enable it on their <a href="{% url 'member-detail' member.pk %}">profile</a>.</div>
 {% endif %}
 
+{# --- Member summary ------------------------------------------------------- #}
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body coach-profile">
+        {% if member.photo %}
+        <img src="{{ member.photo.url }}" class="coach-avatar" alt="">
+        {% else %}
+        <div class="coach-avatar" aria-hidden="true">{{ member.first_name|first|upper }}{{ member.last_name|first|upper }}</div>
+        {% endif %}
+        <div class="flex-grow-1">
+            <div class="coach-facts">
+                {% if member.age %}<div><span>Age</span> <strong>{{ member.age }}</strong></div>{% endif %}
+                {% if member.gender %}<div><span>Gender</span> <strong>{{ member.get_gender_display }}</strong></div>{% endif %}
+                {% if member.height %}<div><span>Height</span> <strong>{{ member.height|floatformat:"-1" }} cm</strong></div>{% endif %}
+                {% if member.weight %}<div><span>Weight</span> <strong>{{ member.weight|floatformat:"-1" }} kg</strong></div>{% endif %}
+                {% if member.bmi %}<div><span>BMI</span> <strong>{{ member.bmi|floatformat:1 }}</strong></div>{% endif %}
+                <div><span>Trainer</span> <strong>{% if member.assigned_trainer %}{% firstof member.assigned_trainer.username member.assigned_trainer.email %}{% else %}Not assigned{% endif %}</strong></div>
+                <div><span>Membership</span> <strong>{{ member.get_membership_status_display|default:member.membership_status }}</strong></div>
+                <div><span>App</span> <strong>{% if member.user_id and member.user.is_active %}<i class="bi bi-check-circle-fill kpi-good"></i> Active{% else %}No login{% endif %}</strong></div>
+            </div>
+            {% if member.risk_medical or member.medical_history %}
+            <div class="small mt-2 kpi-bad"><i class="bi bi-heart-pulse me-1"></i>Medical note: {{ member.medical_history|default:"flagged as medical risk"|truncatechars:140 }}</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{% with ov=overview %}
 <ul class="nav nav-pills mb-4 gap-2">
+    <li class="nav-item"><a class="nav-link {% if tab == 'overview' %}active{% endif %}" href="?tab=overview"><i class="bi bi-speedometer2 me-1"></i>Overview</a></li>
     {% if features.food_log_enabled %}
-    <li class="nav-item"><a class="nav-link {% if tab == 'food' %}active{% endif %}" href="?tab=food"><i class="bi bi-egg-fried me-1"></i>Food log</a></li>
+    <li class="nav-item"><a class="nav-link {% if tab == 'food' %}active{% endif %}" href="?tab=food"><i class="bi bi-egg-fried me-1"></i>Food log{% if ov.pending_count %}<span class="badge rounded-pill bg-danger tab-count">{{ ov.pending_count }}</span>{% endif %}</a></li>
     {% endif %}
     {% if features.trainer_instructions_enabled %}
-    <li class="nav-item"><a class="nav-link {% if tab == 'plans' %}active{% endif %}" href="?tab=plans"><i class="bi bi-clipboard-check me-1"></i>Instructions</a></li>
+    <li class="nav-item"><a class="nav-link {% if tab == 'plans' %}active{% endif %}" href="?tab=plans"><i class="bi bi-clipboard-check me-1"></i>Instructions{% if awaiting_reply %}<span class="badge rounded-pill bg-danger tab-count">{{ awaiting_reply|length }}</span>{% endif %}</a></li>
     {% endif %}
 </ul>
 
@@ -57,22 +132,195 @@
 <div class="alert alert-warning">Food log and trainer instructions are both turned off in <a href="{% url 'member-app-settings' %}">Member App settings</a>.</div>
 {% endif %}
 
-{% if tab == 'food' and features.food_log_enabled %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <a class="btn btn-light btn-sm" href="?tab=food&date={{ prev_date }}"><i class="bi bi-chevron-left"></i> Earlier</a>
-    <span class="small text-muted">7 days to {{ end|date:"j M Y" }}</span>
-    {% if next_date %}<a class="btn btn-light btn-sm" href="?tab=food&date={{ next_date }}">Later <i class="bi bi-chevron-right"></i></a>{% else %}<span style="width:80px"></span>{% endif %}
+{# --- Overview ------------------------------------------------------------- #}
+{% if tab == 'overview' %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <span class="small text-muted">Last 7 days to {{ end|date:"j M Y" }}</span>
+    <form method="get" class="d-flex gap-2 align-items-center">
+        <input type="hidden" name="tab" value="overview">
+        <input type="date" name="date" value="{{ end|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" class="form-control form-control-sm" onchange="this.form.submit()" aria-label="Week ending">
+    </form>
 </div>
+
+<div class="row g-3 mb-3">
+    {% if features.food_log_enabled %}
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm kpi"><div class="card-body">
+            <div class="kpi-label">Days logged</div>
+            <div class="kpi-value {% if ov.days_logged >= 6 %}kpi-good{% elif ov.days_logged <= 2 %}kpi-bad{% endif %}">{{ ov.days_logged }}<span class="fs-6 text-muted fw-normal"> / 7</span></div>
+            <div class="kpi-sub">{{ ov.meals_week }} meal{{ ov.meals_week|pluralize }} this week</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm kpi"><div class="card-body">
+            <div class="kpi-label">Avg calories</div>
+            <div class="kpi-value">{{ ov.averages.calories|floatformat:0 }}<span class="fs-6 text-muted fw-normal"> kcal</span></div>
+            <div class="kpi-sub">
+                {% if ov.avg_calorie_pct is not None %}
+                <span class="{% if ov.avg_calorie_pct >= 90 and ov.avg_calorie_pct <= 110 %}kpi-good{% elif ov.avg_calorie_pct > 120 or ov.avg_calorie_pct < 75 %}kpi-bad{% else %}kpi-warn{% endif %}">{{ ov.avg_calorie_pct }}%</span> of {{ ov.targets.calories }} target · {{ ov.on_target_days }} day{{ ov.on_target_days|pluralize }} on target
+                {% else %}No diet plan target{% endif %}
+            </div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm kpi"><div class="card-body">
+            <div class="kpi-label">Avg protein</div>
+            <div class="kpi-value">{{ ov.averages.protein_g|floatformat:0 }}<span class="fs-6 text-muted fw-normal"> g</span></div>
+            <div class="kpi-sub">
+                {% if ov.avg_protein_pct is not None %}
+                <span class="{% if ov.avg_protein_pct >= 90 %}kpi-good{% elif ov.avg_protein_pct < 70 %}kpi-bad{% else %}kpi-warn{% endif %}">{{ ov.avg_protein_pct }}%</span> of {{ ov.targets.protein_g }}g target
+                {% else %}No protein target{% endif %}
+            </div>
+        </div></div>
+    </div>
+    {% endif %}
+    {% if features.trainer_instructions_enabled %}
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm kpi"><div class="card-body">
+            <div class="kpi-label">Workouts</div>
+            <div class="kpi-value">{{ ov.workouts_week }}<span class="fs-6 text-muted fw-normal"> session{{ ov.workouts_week|pluralize }}</span></div>
+            <div class="kpi-sub">{% if ov.workouts_week %}{{ ov.workout_completion }}% of exercises done per session{% elif ov.planned_per_week %}None ticked off this week{% else %}No active workout plan{% endif %}{% if ov.planned_per_week %} · {{ ov.planned_per_week }}-day plan{% endif %}</div>
+        </div></div>
+    </div>
+    {% endif %}
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm kpi"><div class="card-body">
+            <div class="kpi-label">Streak</div>
+            <div class="kpi-value">{% if ov.streak %}<i class="bi bi-fire" style="color:var(--pf-orange)"></i> {% endif %}{{ ov.streak }}<span class="fs-6 text-muted fw-normal"> day{{ ov.streak|pluralize }}</span></div>
+            <div class="kpi-sub">In a row logging meals or workouts</div>
+        </div></div>
+    </div>
+    {% if features.food_log_enabled %}
+    <div class="col-6 col-lg-3">
+        <a href="?tab=food&pending=1&date={{ end|date:'Y-m-d' }}" class="text-decoration-none text-reset">
+        <div class="card border-0 shadow-sm kpi"><div class="card-body">
+            <div class="kpi-label">Meals to review</div>
+            <div class="kpi-value {% if ov.pending_count %}kpi-warn{% else %}kpi-good{% endif %}">{{ ov.pending_count }}</div>
+            <div class="kpi-sub">{% if ov.pending_count %}No feedback yet <i class="bi bi-arrow-right"></i>{% else %}All caught up{% endif %}</div>
+        </div></div>
+        </a>
+    </div>
+    {% endif %}
+    {% if features.trainer_instructions_enabled %}
+    <div class="col-6 col-lg-3">
+        <a href="?tab=plans" class="text-decoration-none text-reset">
+        <div class="card border-0 shadow-sm kpi"><div class="card-body">
+            <div class="kpi-label">Awaiting your reply</div>
+            <div class="kpi-value {% if awaiting_reply %}kpi-warn{% else %}kpi-good{% endif %}">{{ awaiting_reply|length }}</div>
+            <div class="kpi-sub">{% if awaiting_reply %}Messages from {{ member.first_name }} <i class="bi bi-arrow-right"></i>{% else %}No unanswered messages{% endif %}</div>
+        </div></div>
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+<div class="row g-3">
+    {% if features.food_log_enabled %}
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm h-100"><div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                <h6 class="fw-bold mb-0">Nutrition, last 14 days</h6>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Chart view">
+                    <button type="button" class="btn btn-outline-secondary active" data-chart-view="calories">Calories</button>
+                    <button type="button" class="btn btn-outline-secondary" data-chart-view="macros">Macros</button>
+                </div>
+            </div>
+            <div class="chart-box"><canvas id="nutritionChart" aria-label="Daily nutrition chart"></canvas></div>
+        </div></div>
+    </div>
+    {% endif %}
+    {% if features.trainer_instructions_enabled %}
+    <div class="col-lg-4">
+        <div class="card border-0 shadow-sm h-100"><div class="card-body">
+            <h6 class="fw-bold mb-1">Workout consistency, 4 weeks</h6>
+            {% with first=ov.workout_grid|first last=ov.workout_grid|last %}<div class="small text-muted mb-3">{{ first.date|date:"j M" }} – {{ last.date|date:"j M Y" }}</div>{% endwith %}
+            <div class="heat mb-1">
+                {% for d in ov.workout_grid|slice:":7" %}<div class="heat-head">{{ d.date|date:"D" }}</div>{% endfor %}
+                {% for d in ov.workout_grid %}
+                <div class="heat-cell lvl-{{ d.level }} {% if d.date == today %}is-today{% endif %}" data-bs-toggle="tooltip"
+                     title="{{ d.date|date:'D j M' }}: {% if d.entry %}{{ d.entry.name }}, {{ d.entry.done }}/{{ d.entry.total }} exercises{% else %}no workout{% endif %}">{% if d.date.day == 1 or forloop.first %}<span class="heat-month">{{ d.date|date:"M" }}</span>{% endif %}{{ d.date.day }}</div>
+                {% endfor %}
+            </div>
+            <div class="heat-legend mt-2">Less <i></i><i class="lvl-1"></i><i class="lvl-2"></i><i class="lvl-3"></i><i class="lvl-4"></i> More</div>
+        </div></div>
+    </div>
+    {% endif %}
+
+    <div class="col-12">
+        <div class="card border-0 shadow-sm"><div class="card-body">
+            <h6 class="fw-bold mb-2">Needs your attention</h6>
+            {% for ins in awaiting_reply %}
+            <div class="attention-item">
+                <div><i class="bi bi-chat-dots me-2 kpi-warn"></i>{{ member.first_name }} replied on <strong>{{ ins.title }}</strong>
+                    {% with last=ins.last_comment %}<span class="text-muted small">· {{ last.created_at|timesince }} ago</span>
+                    <div class="small text-muted ms-4">"{{ last.body|truncatechars:120 }}"</div>{% endwith %}
+                </div>
+                <a href="?tab=plans#instruction-{{ ins.pk }}" class="btn btn-sm btn-light text-nowrap">Reply</a>
+            </div>
+            {% endfor %}
+            {% for meal in ov.pending_meals %}
+            <div class="attention-item">
+                <div><i class="bi bi-egg-fried me-2 kpi-warn"></i><strong>{{ meal.get_meal_type_display }}</strong> on {{ meal.log_date|date:"D j M" }}
+                    {% if meal.calories %}<span class="text-muted small">· {{ meal.calories }} kcal</span>{% endif %}
+                    {% if meal.description %}<div class="small text-muted ms-4">{{ meal.description|truncatechars:120 }}</div>{% endif %}
+                </div>
+                <a href="?tab=food&date={{ meal.log_date|date:'Y-m-d' }}#meal-{{ meal.pk }}" class="btn btn-sm btn-light text-nowrap">Review</a>
+            </div>
+            {% endfor %}
+            {% if ov.pending_count > ov.pending_meals|length %}
+            <div class="small pt-2"><a href="?tab=food&pending=1&date={{ end|date:'Y-m-d' }}">See all {{ ov.pending_count }} meals waiting for feedback</a></div>
+            {% endif %}
+            {% if not awaiting_reply and not ov.pending_meals %}
+            <div class="text-muted small py-2"><i class="bi bi-check2-circle me-1 kpi-good"></i>Nothing waiting. You're up to date with {{ member.first_name }}.</div>
+            {% endif %}
+        </div></div>
+    </div>
+</div>
+{{ ov.chart|json_script:"nutrition-data" }}
+{% endif %}
+
+{# --- Food log ------------------------------------------------------------- #}
+{% if tab == 'food' and features.food_log_enabled %}
+<div class="card border-0 shadow-sm mb-3"><div class="card-body py-2">
+    <form method="get" class="d-flex flex-wrap gap-2 align-items-center">
+        <input type="hidden" name="tab" value="food">
+        <a class="btn btn-light btn-sm" href="?tab=food&date={{ prev_date }}{% if filter_qs %}&{{ filter_qs }}{% endif %}" aria-label="Earlier week"><i class="bi bi-chevron-left"></i></a>
+        <input type="date" name="date" value="{{ end|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" class="form-control form-control-sm" style="width:auto" onchange="this.form.submit()" aria-label="Week ending">
+        {% if next_date %}<a class="btn btn-light btn-sm" href="?tab=food&date={{ next_date }}{% if filter_qs %}&{{ filter_qs }}{% endif %}" aria-label="Later week"><i class="bi bi-chevron-right"></i></a>{% endif %}
+        <span class="small text-muted me-auto">7 days to {{ end|date:"j M Y" }}</span>
+        <select name="meal" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()" aria-label="Meal type">
+            <option value="">All meals</option>
+            {% for value, label in meal_types %}<option value="{{ value }}" {% if meal == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <div class="form-check form-switch m-0">
+            <input class="form-check-input" type="checkbox" role="switch" id="pendingOnly" name="pending" value="1" {% if pending %}checked{% endif %} onchange="this.form.submit()">
+            <label class="form-check-label small" for="pendingOnly">Awaiting feedback only</label>
+        </div>
+    </form>
+</div></div>
+
+{% if not overview.targets %}
+<div class="small text-muted mb-3"><i class="bi bi-info-circle me-1"></i>Daily totals are shown without targets. {% if features.trainer_instructions_enabled %}<a href="{% url 'member-coaching-instruction-new' member.pk %}?kind=diet">Add a diet plan</a> to track them against goals.{% endif %}</div>
+{% endif %}
 
 {% for day in days %}
 <div class="coach-day">
     <div class="d-flex justify-content-between align-items-baseline mb-2">
-        <h6 class="mb-0 fw-bold">{{ day.date|date:"l, j M" }}</h6>
-        <span class="small text-muted">
-            {{ day.summary.meals }} meal{{ day.summary.meals|pluralize }}
-            {% if day.summary.totals.calories %} · {{ day.summary.totals.calories|floatformat:0 }}{% if day.summary.targets.calories %} / {{ day.summary.targets.calories }}{% endif %} kcal{% endif %}
-        </span>
+        <h6 class="mb-0 fw-bold">{{ day.date|date:"l, j M" }}{% if day.date == today %} <span class="badge bg-light text-dark border">Today</span>{% endif %}</h6>
+        <span class="small text-muted">{{ day.totals.meals }} meal{{ day.totals.meals|pluralize }}</span>
     </div>
+    {% if day.totals.meals %}
+    <div class="macro-bars mb-2">
+        {% for m in day.macros %}
+        <div>
+            <div class="macro-bar-label"><span>{{ m.label }}</span><strong>{{ m.value|floatformat:0 }}{% if m.target %} / {{ m.target|floatformat:0 }}{% endif %} {{ m.unit }}</strong></div>
+            <div class="progress" role="progressbar" aria-label="{{ m.label }}" aria-valuenow="{{ m.bar }}" aria-valuemin="0" aria-valuemax="100">
+                <div class="progress-bar {% if m.pct is None %}bg-secondary{% elif m.pct > 110 %}bar-over{% elif m.pct >= 90 %}bar-on{% else %}bar-under{% endif %}" style="width: {% if m.pct is None %}0{% else %}{{ m.bar }}{% endif %}%"></div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
     {% for meal in day.meals %}
     <div class="card border-0 shadow-sm mb-2" id="meal-{{ meal.pk }}">
         <div class="card-body">
@@ -80,6 +328,7 @@
                 <div>
                     <span class="fw-semibold">{{ meal.get_meal_type_display }}</span>
                     {% if meal.meal_time %}<span class="text-muted small ms-1">{{ meal.meal_time|time:"g:i A" }}</span>{% endif %}
+                    {% if not meal.feedback.all %}<span class="badge bg-warning-subtle text-warning-emphasis ms-1">Needs feedback</span>{% endif %}
                 </div>
                 <div class="macro">
                     {% if meal.calories %}{{ meal.calories }} kcal{% endif %}
@@ -91,7 +340,7 @@
             {% if meal.description %}<p class="mb-2 mt-1">{{ meal.description|linebreaksbr }}</p>{% endif %}
             {% if meal.photos.all %}
             <div class="d-flex gap-2 flex-wrap mb-2">
-                {% for p in meal.photos.all %}<a href="{{ p.image.url }}" target="_blank" rel="noopener"><img src="{{ p.image.url }}" class="meal-photo" alt="Photo of {{ meal.get_meal_type_display|lower }}" loading="lazy"></a>{% endfor %}
+                {% for p in meal.photos.all %}<a href="{{ p.image.url }}" class="meal-photo-link" data-src="{{ p.image.url }}" target="_blank" rel="noopener"><img src="{{ p.image.url }}" class="meal-photo" alt="Photo of {{ meal.get_meal_type_display|lower }}" loading="lazy"></a>{% endfor %}
             </div>
             {% endif %}
 
@@ -100,13 +349,21 @@
                 <strong>{% firstof fb.author.username fb.author.email "Former staff" %}</strong>
                 {% if fb.rating %}<span class="badge bg-light text-dark border ms-1">{{ fb.get_rating_display }}</span>{% endif %}
                 <span class="text-muted ms-1">{{ fb.created_at|timesince }} ago</span>
+                {% if fb.seen_by_member %}<span class="text-muted ms-1" title="Seen by {{ member.first_name }}"><i class="bi bi-check2-all"></i></span>{% endif %}
                 {% if fb.comment %}<div>{{ fb.comment|linebreaksbr }}</div>{% endif %}
             </div>
             {% endfor %}
 
-            <form method="post" action="{% url 'member-coaching-feedback' member.pk meal.pk %}" class="mt-2">
+            <form method="post" action="{% url 'member-coaching-feedback' member.pk meal.pk %}" class="mt-2 feedback-form">
                 {% csrf_token %}
                 <input type="hidden" name="date" value="{{ end|date:'Y-m-d' }}">
+                <input type="hidden" name="pending" value="{% if pending %}1{% endif %}">
+                <input type="hidden" name="meal" value="{{ meal }}">
+                <div class="d-flex flex-wrap gap-1 mb-2">
+                    {% for rating, text in quick_replies %}
+                    <button type="button" class="btn btn-light border btn-sm rounded-pill quick-reply" data-rating="{{ rating }}" data-text="{{ text }}">{{ text }}</button>
+                    {% endfor %}
+                </div>
                 <div class="d-flex flex-wrap gap-2 align-items-center">
                     {% for value, label in ratings %}
                     <label class="rating-btn m-0"><input type="radio" name="rating" value="{{ value }}"><span class="badge rounded-pill border text-dark bg-light px-3 py-2">{{ label }}</span></label>
@@ -118,12 +375,20 @@
         </div>
     </div>
     {% empty %}
-    <div class="text-muted small ps-1">No meals logged.</div>
+    <div class="text-muted small ps-1">{% if pending or meal %}No matching meals.{% else %}No meals logged.{% endif %}</div>
     {% endfor %}
 </div>
 {% endfor %}
+
+<div class="modal fade" id="photoModal" tabindex="-1" aria-label="Meal photo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content bg-transparent border-0">
+        <button type="button" class="btn-close btn-close-white ms-auto mb-2" data-bs-dismiss="modal" aria-label="Close"></button>
+        <img id="photoModalImg" src="" alt="Meal photo" class="img-fluid rounded-3">
+    </div></div>
+</div>
 {% endif %}
 
+{# --- Instructions --------------------------------------------------------- #}
 {% if tab == 'plans' and features.trainer_instructions_enabled %}
 {% for ins in active_instructions %}
     {% include 'user/coaching/_instruction_card.html' with ins=ins %}
@@ -134,10 +399,98 @@
 {% endfor %}
 
 {% if past_instructions %}
-<h6 class="mt-4 mb-2 text-muted">Past instructions</h6>
-{% for ins in past_instructions %}
-    {% include 'user/coaching/_instruction_card.html' with ins=ins %}
-{% endfor %}
+<details class="mt-4">
+    <summary class="h6 text-muted mb-2" style="cursor:pointer">Past instructions ({{ past_instructions|length }})</summary>
+    <div class="mt-2">
+    {% for ins in past_instructions %}
+        {% include 'user/coaching/_instruction_card.html' with ins=ins %}
+    {% endfor %}
+    </div>
+</details>
 {% endif %}
 {% endif %}
+{% endwith %}
+{% endblock %}
+
+{% block scripts %}
+{% if tab == 'overview' and features.food_log_enabled %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+{% endif %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) { new bootstrap.Tooltip(el); });
+
+    // Quick replies fill the feedback box and pick a rating.
+    document.querySelectorAll('.quick-reply').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var form = btn.closest('form');
+            var input = form.querySelector('input[name="comment"]');
+            input.value = btn.dataset.text;
+            var radio = form.querySelector('input[name="rating"][value="' + btn.dataset.rating + '"]');
+            if (radio) radio.checked = true;
+            input.focus();
+        });
+    });
+
+    // Open meal photos in a lightbox instead of a new tab.
+    var modalEl = document.getElementById('photoModal');
+    if (modalEl) {
+        var modal = new bootstrap.Modal(modalEl);
+        document.querySelectorAll('.meal-photo-link').forEach(function (a) {
+            a.addEventListener('click', function (e) {
+                e.preventDefault();
+                document.getElementById('photoModalImg').src = a.dataset.src;
+                modal.show();
+            });
+        });
+    }
+
+    var dataEl = document.getElementById('nutrition-data');
+    if (!dataEl || typeof Chart === 'undefined') return;
+    var d = JSON.parse(dataEl.textContent);
+    var css = getComputedStyle(document.documentElement);
+    var v = function (name, fallback) { return (css.getPropertyValue(name) || '').trim() || fallback; };
+    var text = v('--pf-text-muted', '#6c757d'), grid = v('--pf-border', '#e7e7e3');
+    Chart.defaults.color = text;
+    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+
+    var views = {
+        calories: function () {
+            var sets = [{ type: 'bar', label: 'Calories', data: d.calories, backgroundColor: v('--pf-accent', '#FFB800'), borderRadius: 4, maxBarThickness: 28 }];
+            if (d.target) sets.push({ type: 'line', label: 'Target', data: d.labels.map(function () { return d.target; }),
+                borderColor: v('--pf-text', '#141414'), borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, fill: false });
+            return { datasets: sets, stacked: false, unit: ' kcal' };
+        },
+        macros: function () {
+            return { stacked: true, unit: ' g', datasets: [
+                { type: 'bar', label: 'Protein', data: d.protein, backgroundColor: v('--pf-info', '#2B5C94'), maxBarThickness: 28 },
+                { type: 'bar', label: 'Carbs', data: d.carbs, backgroundColor: v('--pf-accent', '#FFB800'), maxBarThickness: 28 },
+                { type: 'bar', label: 'Fat', data: d.fat, backgroundColor: v('--pf-danger', '#B93221'), maxBarThickness: 28 }
+            ] };
+        }
+    };
+    var chart;
+    function draw(name) {
+        var cfg = views[name]();
+        if (chart) chart.destroy();
+        chart = new Chart(document.getElementById('nutritionChart'), {
+            data: { labels: d.labels, datasets: cfg.datasets },
+            options: {
+                responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10 } },
+                           tooltip: { callbacks: { label: function (c) { return c.dataset.label + ': ' + c.formattedValue + cfg.unit; } } } },
+                scales: { x: { stacked: cfg.stacked, grid: { display: false } },
+                          y: { stacked: cfg.stacked, beginAtZero: true, grid: { color: grid }, border: { display: false } } }
+            }
+        });
+    }
+    document.querySelectorAll('[data-chart-view]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.querySelectorAll('[data-chart-view]').forEach(function (b) { b.classList.toggle('active', b === btn); });
+            draw(btn.dataset.chartView);
+        });
+    });
+    draw('calories');
+});
+</script>
 {% endblock %}

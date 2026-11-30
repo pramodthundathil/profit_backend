@@ -1,0 +1,56 @@
+{% extends 'admin/console_base.html' %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <nav aria-label="breadcrumb"><ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'gym-crm' %}">Gym CRM</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'gym-crm-lead-detail' lead.pk %}">{{ lead.lead_number }}</a></li>
+            <li class="breadcrumb-item active" aria-current="page">{{ title }}</li>
+        </ol></nav>
+        <h1>{{ title }}: {{ lead.gym_name }}</h1>
+    </div>
+</div>
+
+<form method="post" class="panel form-wrap h-auto">
+    {% csrf_token %}
+    {% include "admin/partials/form_errors.html" %}
+    <div class="form-section">
+        {% if action == 'trial' %}
+        <div class="note"><i class="bi bi-hourglass-split"></i><div>This creates the gym and its admin login on a free trial. The lead stays open as <b>On trial</b>, so keep following up and use <b>Convert</b> when they pay.</div></div>
+        {% elif lead.gym %}
+        <div class="note"><i class="bi bi-trophy"></i><div>The trial gym <b>{{ lead.gym.name }}</b> will be activated: its trial ends now and the paid plan starts today. The lead is marked <b>Won</b>.</div></div>
+        {% else %}
+        <div class="note"><i class="bi bi-trophy"></i><div>This creates the gym and its admin login with an active paid plan, and marks the lead <b>Won</b>.</div></div>
+        {% endif %}
+    </div>
+    {% if form.email %}
+    <div class="form-section">
+        <h2>Gym admin login</h2>
+        <div class="row g-3">
+            <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.email %}</div>
+            <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.phone %}</div>
+            <div class="col-12">{% include "admin/partials/field.html" with field=form.address %}</div>
+            <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.password %}</div>
+            <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.confirm_password %}</div>
+        </div>
+    </div>
+    {% endif %}
+    <div class="form-section">
+        <h2>Plan</h2>
+        <div class="row g-3">
+            {% if action == 'trial' %}
+            <div class="col-12 col-md-4">{% include "admin/partials/field.html" with field=form.trial_days %}</div>
+            {% else %}
+            <div class="col-12 col-md-4">{% include "admin/partials/field.html" with field=form.months help="You can add a license key on the gym page afterwards." %}</div>
+            {% endif %}
+        </div>
+    </div>
+    <div class="form-actions">
+        <a href="{% url 'gym-crm-lead-detail' lead.pk %}" class="btn btn-soft">Cancel</a>
+        <button type="submit" class="btn btn-brand">{{ submit }}</button>
+    </div>
+</form>
+{% endblock %}

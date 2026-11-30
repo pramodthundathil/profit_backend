@@ -1,0 +1,74 @@
+{% extends 'admin/console_base.html' %}
+
+{% block title %}Gym CRM{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div><h1>Gym CRM</h1><p>Follow up gym prospects, start trials and convert them into gyms. Synced with ByteBoot Day.</p></div>
+    <div class="d-flex flex-wrap gap-2">
+        {% if sync_configured %}
+        <form method="post" action="{% url 'gym-crm-sync-now' %}">{% csrf_token %}
+            <button type="submit" class="btn btn-soft"><i class="bi bi-arrow-repeat me-1"></i> Sync now{% if pending_sync %} ({{ pending_sync }} pending){% endif %}</button>
+        </form>
+        {% endif %}
+        <a href="{% url 'gym-crm-sync-settings' %}" class="btn btn-soft"><i class="bi bi-gear me-1"></i> Sync settings</a>
+        <a href="{% url 'gym-crm-lead-create' %}" class="btn btn-brand"><i class="bi bi-plus-lg me-1"></i> New lead</a>
+    </div>
+</div>
+
+{% if not sync_configured %}
+<div class="note mb-3 align-items-center"><i class="bi bi-plug"></i><div class="flex-grow-1">ByteBoot Day sync is off.{% if pending_sync %} {{ pending_sync }} lead{{ pending_sync|pluralize }} will sync once it is set up.{% endif %}</div>
+    <a href="{% url 'gym-crm-sync-settings' %}" class="btn btn-brand btn-sm text-nowrap">Set up sync</a></div>
+{% endif %}
+
+<div class="tiles">
+    <a class="tile" href="?tab=open"><i class="bi bi-funnel"></i><div><div class="stat-value">{{ counts.open }}</div><div class="stat-label">Open leads</div></div></a>
+    <a class="tile {% if counts.overdue %}is-alert{% endif %}" href="?tab=overdue"><i class="bi bi-alarm"></i><div><div class="stat-value">{{ counts.overdue }}</div><div class="stat-label">Overdue follow-ups</div></div></a>
+    <a class="tile" href="?tab=today"><i class="bi bi-calendar-check"></i><div><div class="stat-value">{{ counts.today }}</div><div class="stat-label">Due today</div></div></a>
+    <a class="tile" href="?tab=trial"><i class="bi bi-hourglass-split"></i><div><div class="stat-value">{{ counts.trial }}</div><div class="stat-label">Gyms on trial</div></div></a>
+    <a class="tile" href="?tab=won"><i class="bi bi-trophy"></i><div><div class="stat-value">{{ counts.won }}</div><div class="stat-label">Converted ({{ conversion_rate }}% of closed)</div></div></a>
+</div>
+
+<section class="panel h-auto">
+    <ul class="nav seg">
+        {% for key, label, count in tabs %}
+        <li class="nav-item"><a class="nav-link {% if tab == key %}active{% endif %}" href="?tab={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ label }} ({{ count }})</a></li>
+        {% endfor %}
+    </ul>
+    <div class="tab-tools">
+        <form method="get" class="d-flex gap-2">
+            <input type="hidden" name="tab" value="{{ tab }}">
+            <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search name, phone, email, lead no." aria-label="Search leads">
+            <button class="btn btn-soft" type="submit">Search</button>
+        </form>
+    </div>
+    {% if leads %}
+    <div class="table-responsive"><table class="table table-hover table-stack">
+        <thead><tr><th>Gym</th><th>Contact</th><th>Stage</th><th>Next follow-up</th><th>Gym account</th><th class="text-end">Actions</th></tr></thead>
+        <tbody>
+        {% for lead in leads %}
+            <tr>
+                <td><a class="cell-main" href="{% url 'gym-crm-lead-detail' lead.pk %}">{{ lead.gym_name }}</a>
+                    <div class="cell-sub">{{ lead.lead_number }}{% if lead.origin == 'BYTEBOOT' %} · from ByteBoot Day{% endif %}{% if lead.needs_sync and sync_configured %} · <i class="bi bi-cloud-slash" title="Not synced yet"></i>{% endif %}</div></td>
+                <td data-label="Contact"><div><div>{{ lead.contact_person }}</div><div class="cell-sub">{{ lead.phone }}</div></div></td>
+                <td data-label="Stage">{% include "admin/crm/_status_pill.html" %}</td>
+                <td data-label="Next follow-up">{% include "admin/crm/_followup_due.html" %}</td>
+                <td data-label="Gym account">{% if lead.gym %}<a href="{% url 'gym-office-detail' lead.gym.pk %}">{{ lead.gym.name }}</a>{% else %}<span class="cell-sub">None yet</span>{% endif %}</td>
+                <td class="text-end text-nowrap">
+                    {% if not lead.gym and lead.status != 'WON' and lead.status != 'LOST' %}
+                    <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-start-trial' lead.pk %}" title="Start trial">Trial</a>
+                    {% endif %}
+                    {% if lead.status != 'WON' and lead.status != 'LOST' %}
+                    <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-convert' lead.pk %}" title="Convert">Convert</a>
+                    {% endif %}
+                    <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-lead-detail' lead.pk %}" aria-label="Open {{ lead.gym_name }}"><i class="bi bi-chevron-right"></i></a>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    {% else %}
+    <div class="empty"><i class="bi bi-funnel"></i>No leads here{% if q %} for "{{ q }}"{% endif %}.</div>
+    {% endif %}
+</section>
+{% endblock %}
