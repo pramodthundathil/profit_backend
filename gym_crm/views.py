@@ -38,7 +38,8 @@ def _push(request, lead):
     if not sync.is_configured():
         return
     if not sync.push_lead(lead):
-        messages.warning(request, 'Saved here, but ByteBoot Day could not be reached. It will sync on the next retry.')
+        reason = sync.last_error or 'ByteBoot Day could not be reached.'
+        messages.warning(request, f'Saved here, but not synced to ByteBoot Day: {reason} It will retry automatically.')
 
 
 def _tab_filter(qs, tab):
@@ -327,7 +328,7 @@ def sync_now(request):
     everything = request.POST.get('scope') == 'all'
     pushed, failed = sync.push_pending(everything=everything)
     if failed:
-        messages.warning(request, f'{pushed} lead(s) synced, {failed} could not reach ByteBoot Day.')
+        messages.warning(request, f'{pushed} lead(s) synced, {failed} failed: {sync.last_error or "ByteBoot Day could not be reached."}')
     else:
         messages.success(request, f'{pushed} lead(s) synced with ByteBoot Day.')
     next_url = request.POST.get('next', '')

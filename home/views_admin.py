@@ -512,6 +512,8 @@ def admin_settings(request):
         'password_form': password_form,
         'sync_form': sync_form,
         'sync_config': config,
+        'sync_failing': bool(config.last_error_at and (not config.last_success_at
+                                                      or config.last_error_at > config.last_success_at)),
         'sync_configured': sync.is_configured(),
         'sync_from_env': not config.pk and sync.is_configured(),
         'sync_pending': GymLead.objects.filter(Q(needs_sync=True) | Q(followups__needs_sync=True)).distinct().count(),

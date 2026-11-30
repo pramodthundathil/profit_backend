@@ -68,12 +68,13 @@ def test_connection():
     try:
         _post('ping/', {})
     except urllib.error.HTTPError as exc:
-        if exc.code == 401:
-            return False, 'ByteBoot Day rejected the token. Use the same token in both apps.'
-        if exc.code == 404:
-            return False, 'ByteBoot Day was reached, but its sync endpoint was not found. Check the address and that it is updated.'
-        return False, f'ByteBoot Day returned HTTP {exc.code}.'
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return False, describe_http_error(exc)
+    except urllib.error.URLError as exc:
+        reason = str(getattr(exc, 'reason', exc))
+        if 'CERTIFICATE_VERIFY_FAILED' in reason:
+            return False, f'ByteBoot Day\'s SSL certificate could not be verified ({reason}). Fix the certificate chain on that server.'
+        return False, f'Could not reach ByteBoot Day at {remote_url()}: {reason}. Check the address, DNS and that this server can make outbound HTTPS calls.'
+    except (OSError, ValueError) as exc:
         return False, f'Could not reach ByteBoot Day: {exc}'
     return True, 'Connected to ByteBoot Day.'
 
@@ -209,17 +210,67 @@ def apply_followup_payload(data):
 
 # ---------------------------------------------------------------- outbound
 
+# Cloudflare (and some WAFs) block Python's default "Python-urllib" user agent with
+# a 403 "error code: 1010", so identify ourselves explicitly.
+USER_AGENT = 'ProFit-CRM-Sync/1.0 (+server-to-server)'
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Don't follow redirects: urllib turns a redirected POST into a GET and drops the body."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f'Redirected to {newurl}', headers, fp)
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def _post(path, payload):
+    token = sync_token()
     request = urllib.request.Request(
         f"{remote_url()}/crm-sync/{path}",
         data=json.dumps(payload).encode(),
-        headers={'Content-Type': 'application/json', 'Authorization': f"Bearer {sync_token()}"},
+        headers={
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': USER_AGENT,
+            'Authorization': f"Bearer {token}",
+            # Some servers (Apache/mod_wsgi, certain proxies) strip Authorization.
+            'X-CRM-Sync-Token': token,
+        },
         method='POST',
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+    with _opener.open(request, timeout=TIMEOUT_SECONDS) as response:
         return json.loads(response.read() or b'{}')
 
 
+def describe_http_error(exc, other='ByteBoot Day'):
+    """A plain explanation of why the other server refused the call."""
+    try:
+        body = exc.read().decode(errors='replace')[:300]
+    except Exception:
+        body = ''
+    server = ' '.join(exc.headers.get_all('Server') or []).lower() if exc.headers else ''
+    location = exc.headers.get('Location', '') if exc.headers else ''
+    if exc.code in (301, 302, 303, 307, 308):
+        hint = ' Use the https:// address.' if location.startswith('https://') else ''
+        return f'{other} redirected the request to {location or "another address"}.{hint} Enter the final address in settings.'
+    if exc.code == 401:
+        return f'{other} rejected the token. Use exactly the same token in both apps.'
+    cf = 'cloudflare' in server or 'error code' in body or bool(exc.headers and exc.headers.get('CF-Mitigated'))
+    if exc.code == 403 and cf:
+        return (f'Cloudflare blocked the request before it reached {other} ({body.strip() or "403"}). '
+                f'Allow server-to-server calls to /crm-sync/ in Cloudflare (WAF skip rule or turn off Browser Integrity Check for that path).')
+    if exc.code == 403:
+        return f'{other} refused the request (403). A firewall or security rule is blocking /crm-sync/.'
+    if exc.code == 404:
+        return f'{other} was reached, but /crm-sync/ was not found. Deploy the latest code there and check the address.'
+    if exc.code == 405:
+        return f'{other} answered 405: the request arrived as GET. Usually an http→https redirect; use the https:// address.'
+    if exc.code == 503:
+        return f'{other} says sync is not configured there. Save the same token in its settings.'
+    if exc.code >= 500:
+        return f'{other} had a server error (HTTP {exc.code}). Check its error log; run migrations there if needed.'
+    return f'{other} returned HTTP {exc.code}.'
 def mark_changed(lead):
     """Record a local change so it wins over older remote data and gets pushed."""
     lead.changed_at = timezone.now()
@@ -227,14 +278,44 @@ def mark_changed(lead):
     lead.save(update_fields=['changed_at', 'needs_sync', 'updated_at'])
 
 
+def explain(exc):
+    """One-line reason for a failed call, suitable for showing to the admin."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return describe_http_error(exc)
+    reason = str(getattr(exc, 'reason', exc))
+    if 'CERTIFICATE_VERIFY_FAILED' in reason:
+        return f"ByteBoot Day's SSL certificate could not be verified ({reason})."
+    return f'Could not reach ByteBoot Day at {remote_url()}: {reason}'
+
+
+def _record(error=None):
+    """Remember the latest outcome so Settings › Integrations can show it."""
+    from .models import CrmSyncConfig
+    config = CrmSyncConfig.objects.order_by('pk').first()
+    if not config:
+        return
+    now = timezone.now()
+    if error:
+        CrmSyncConfig.objects.filter(pk=config.pk).update(last_error=error[:2000], last_error_at=now)
+    else:
+        CrmSyncConfig.objects.filter(pk=config.pk).update(last_success_at=now)
+
+
+last_error = None  # reason of the most recent failure in this process (for the warning message)
+
+
 def push_lead(lead):
     """Push a lead and its unsynced follow-ups. Returns True when everything went through."""
+    global last_error
+    last_error = None
     if not is_configured():
         return False
     try:
         _post('lead/', lead_payload(lead))
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        logger.warning('CRM sync: pushing lead %s failed: %s', lead.lead_number, exc)
+        last_error = explain(exc)
+        logger.warning('CRM sync: pushing lead %s failed: %s', lead.lead_number, last_error)
+        _record(last_error)
         return False
     GymLead.objects.filter(pk=lead.pk, changed_at=lead.changed_at).update(
         needs_sync=False, last_synced_at=timezone.now()
@@ -244,11 +325,64 @@ def push_lead(lead):
         try:
             _post('followup/', followup_payload(followup))
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            logger.warning('CRM sync: pushing follow-up %s failed: %s', followup.sync_uid, exc)
+            last_error = explain(exc)
+            logger.warning('CRM sync: pushing follow-up %s failed: %s', followup.sync_uid, last_error)
+            _record(last_error)
             ok = False
             continue
         GymLeadFollowup.objects.filter(pk=followup.pk).update(needs_sync=False)
+    if ok:
+        _record()
     return ok
+
+
+def diagnose():
+    """Step-by-step connection report for `manage.py crm_sync_check` (no lead data is sent)."""
+    import socket
+    import ssl
+    from urllib.parse import urlparse
+    lines = [f'User-Agent sent:  {USER_AGENT}', f'ByteBoot address: {remote_url() or "(not set)"}',
+             f'Token set:        {"yes (" + str(len(sync_token())) + " chars)" if sync_token() else "no"}']
+    if not is_configured():
+        lines.append('RESULT: not configured.')
+        return False, lines
+    parsed = urlparse(remote_url())
+    host, port = parsed.hostname, parsed.port or (443 if parsed.scheme == 'https' else 80)
+    try:
+        addrs = sorted({a[4][0] for a in socket.getaddrinfo(host, port)})
+        lines.append(f'DNS:              {host} -> {", ".join(addrs)}')
+        with socket.create_connection((host, port), timeout=8) as sock:
+            if parsed.scheme == 'https':
+                with ssl.create_default_context().wrap_socket(sock, server_hostname=host) as tls:
+                    lines.append(f'TLS:              ok ({tls.version()})')
+            else:
+                lines.append('TCP:              ok (plain http - use https:// if the site has SSL)')
+    except Exception as exc:
+        lines.append(f'Network:          FAILED - {exc}')
+        return False, lines
+    request = urllib.request.Request(
+        f"{remote_url()}/crm-sync/ping/", data=b'{}', method='POST',
+        headers={'Content-Type': 'application/json', 'User-Agent': USER_AGENT,
+                 'Authorization': f'Bearer {sync_token()}', 'X-CRM-Sync-Token': sync_token()})
+    try:
+        with _opener.open(request, timeout=TIMEOUT_SECONDS) as response:
+            lines.append(f'POST /crm-sync/ping/: HTTP {response.status} {response.read()[:120]!r}')
+            lines.append('RESULT: connected.')
+            return True, lines
+    except urllib.error.HTTPError as exc:
+        headers = exc.headers or {}
+        body = exc.read()[:200]
+        lines.append(f'POST /crm-sync/ping/: HTTP {exc.code}')
+        for name in ('Server', 'CF-Ray', 'CF-Mitigated', 'Location'):
+            if headers.get(name):
+                lines.append(f'  {name}: {headers.get(name)}')
+        lines.append(f'  Body: {body!r}')
+        exc.read = lambda: body  # already consumed
+        lines.append('RESULT: ' + describe_http_error(exc))
+        return False, lines
+    except Exception as exc:
+        lines.append(f'RESULT: {explain(exc)}')
+        return False, lines
 
 
 def push_pending(everything=False):
