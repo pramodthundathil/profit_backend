@@ -68,6 +68,63 @@ def _log(lead, summary, staff_name, origin='PROFIT'):
     )
 
 
+def validate_link(lead, gym):
+    """Errors that stop a lead from being linked to an existing gym account."""
+    errors = []
+    if gym is None or gym.is_deleted:
+        errors.append('That gym no longer exists.')
+        return errors
+    other = gym.crm_leads.exclude(status='LOST')
+    if lead is not None and lead.pk:
+        other = other.exclude(pk=lead.pk)
+    other = other.first()
+    if other:
+        errors.append(f'{gym.name} is already linked to lead {other.lead_number} ({other.gym_name}).')
+    return errors
+
+
+@transaction.atomic
+def link_existing_gym(lead, gym, *, staff_name='', origin='PROFIT'):
+    """Connect a lead to a gym that already exists (e.g. added directly, or trial started earlier).
+
+    The lead takes the gym's real state: an active plan or license makes it WON,
+    otherwise it is ON TRIAL (an expired trial stays in TRIAL so you keep following up).
+    """
+    if lead.status == 'WON' and lead.gym_id:
+        raise LeadActionError('This lead is already converted.')
+    if lead.gym_id and lead.gym_id != gym.pk:
+        raise LeadActionError('This lead is already linked to another gym.')
+    errors = validate_link(lead, gym)
+    if errors:
+        raise LeadActionError(' '.join(errors))
+
+    now = timezone.now()
+    status = gym.get_subscription_status()
+    lead.gym = gym
+    if status['is_subscription_active']:
+        lead.status = 'WON'
+        lead.converted_at = lead.converted_at or now
+        lead.next_followup_date = None
+        state = 'an active plan, so the lead is marked Won'
+    else:
+        lead.status = 'TRIAL'
+        lead.trial_started_at = lead.trial_started_at or gym.trial_started_at or now
+        if gym.trial_ends_at and gym.trial_ends_at > now:
+            reminder = max(gym.trial_ends_at - timedelta(days=2), now)
+            if not lead.next_followup_date or lead.next_followup_date > reminder:
+                lead.next_followup_date = reminder
+            state = f'a trial until {timezone.localtime(gym.trial_ends_at):%d %b %Y}'
+        else:
+            lead.next_followup_date = lead.next_followup_date or now
+            state = 'an expired trial; follow up to convert'
+    lead.changed_at = now
+    lead.needs_sync = True
+    lead.save()
+
+    followup = _log(lead, f'Linked to existing gym "{gym.name}" (ID {gym.id}), which has {state}.', staff_name, origin)
+    return gym, followup
+
+
 @transaction.atomic
 def start_trial(lead, *, email, phone, password, address='', trial_days=DEFAULT_TRIAL_DAYS,
                 staff_name='', origin='PROFIT'):
@@ -179,3 +236,18 @@ def record_followup(lead, *, method, summary, outcome='', next_action='', next_f
     lead.needs_sync = True
     lead.save()
     return followup
+
+
+@transaction.atomic
+def detach_from_byteboot(lead, *, staff_name='', reason='Removed from the Gym CRM in ByteBoot Day.'):
+    """ByteBoot Day turned this back into a normal lead: close it here, keeping its history."""
+    if lead.gym_id:
+        raise LeadActionError(f'This lead has gym "{lead.gym.name}" (ID {lead.gym_id}) and cannot be removed.')
+    now = timezone.now()
+    lead.status = 'LOST'
+    lead.lost_reason = reason
+    lead.next_followup_date = None
+    lead.changed_at = now
+    lead.needs_sync = False
+    lead.save()
+    return _log(lead, f'Closed: {reason}', staff_name or 'ByteBoot Day', 'BYTEBOOT')

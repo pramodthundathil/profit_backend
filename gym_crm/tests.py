@@ -110,6 +110,18 @@ class SyncApiTests(TestCase):
         self.assertEqual(response.json()['lead']['status'], 'WON')
         self.assertEqual(GymOffice.objects.count(), 1)
 
+    def test_detach_closes_lead_but_refuses_with_gym(self):
+        lead = make_lead()
+        response = self.post('crm-sync-detach', {'staff_name': 'Sales'}, uid=lead.sync_uid)
+        self.assertEqual(response.status_code, 200)
+        lead.refresh_from_db()
+        self.assertEqual(lead.status, 'LOST')
+        self.assertIn('ByteBoot Day', lead.lost_reason)
+        self.assertEqual(self.post('crm-sync-detach', {}, uid=uuid.uuid4()).json().get('missing'), True)
+        with_gym = make_lead(gym_name='G2', email='g2@example.com')
+        services.start_trial(with_gym, email='g2@example.com', phone='9876543210', password='secret1')
+        self.assertEqual(self.post('crm-sync-detach', {}, uid=with_gym.sync_uid).status_code, 400)
+
     def test_followup_for_unknown_lead_is_400(self):
         response = self.post('crm-sync-followup', {'uid': str(uuid.uuid4()), 'lead_uid': str(uuid.uuid4())})
         self.assertEqual(response.status_code, 400)
@@ -161,7 +173,7 @@ class WebTests(TestCase):
     def test_start_trial_via_web(self):
         lead = make_lead()
         response = self.client.post(reverse('gym-crm-start-trial', args=[lead.pk]), {
-            'email': 'iron@example.com', 'phone': '+91 98765 43210', 'password': 'secret1',
+            'mode': 'new', 'email': 'iron@example.com', 'phone': '+91 98765 43210', 'password': 'secret1',
             'confirm_password': 'secret1', 'trial_days': 15,
         })
         self.assertRedirects(response, reverse('gym-crm-lead-detail', args=[lead.pk]))
@@ -180,20 +192,24 @@ class SyncSettingsTests(TestCase):
         import os
         os.environ.pop('BYTEBOOT_CRM_URL', None); os.environ.pop('CRM_SYNC_TOKEN', None)
         self.assertFalse(sync.is_configured())
-        self.assertContains(self.client.get(reverse('gym-crm')), 'Set up sync')
-        self.client.post(reverse('gym-crm-sync-settings'),
-                         {'byteboot_url': 'http://bb.example/', 'token': 'abc', 'enabled': 'on'})
+        page = self.client.get(reverse('gym-crm'))
+        self.assertNotContains(page, 'Sync settings')
+        self.assertContains(page, 'Settings › Integrations')
+        self.assertRedirects(self.client.get(reverse('gym-crm-sync-settings')),
+                             reverse('admin-settings') + '?tab=integrations')
+        self.client.post(reverse('admin-settings'), {'section': 'integrations',
+                         'byteboot_url': 'http://bb.example/', 'token': 'abc', 'enabled': 'on'})
         self.assertTrue(sync.is_configured())
         self.assertEqual(sync.remote_url(), 'http://bb.example')
-        self.client.post(reverse('gym-crm-sync-settings'), {'byteboot_url': 'http://bb.example', 'token': 'abc'})
+        self.client.post(reverse('admin-settings'), {'section': 'integrations', 'byteboot_url': 'http://bb.example', 'token': 'abc'})
         self.assertFalse(sync.is_configured())  # switched off
 
     def test_generate_token_and_test_connection(self):
-        self.client.post(reverse('gym-crm-sync-settings'), {'generate_token': '1', 'byteboot_url': 'http://bb'})
+        self.client.post(reverse('admin-settings'), {'section': 'integrations', 'generate_token': '1', 'byteboot_url': 'http://bb'})
         from .models import CrmSyncConfig
         self.assertGreater(len(CrmSyncConfig.load().token), 30)
         with mock.patch.object(sync, '_post', return_value={'ok': True}):
-            response = self.client.post(reverse('gym-crm-sync-settings'), {
+            response = self.client.post(reverse('admin-settings'), {'section': 'integrations',
                 'byteboot_url': 'http://bb', 'token': 'abc', 'enabled': 'on', 'test': '1'}, follow=True)
         self.assertContains(response, 'Connected to ByteBoot Day')
 
@@ -202,3 +218,157 @@ class SyncSettingsTests(TestCase):
         response = self.client.post(reverse('crm-sync-ping'), '{}', content_type='application/json',
                                     HTTP_AUTHORIZATION=f'Bearer {TOKEN}')
         self.assertEqual(response.json()['app'], 'profit')
+
+
+class LinkExistingGymTests(TestCase):
+    def setUp(self):
+        self.admin = CustomUser.objects.create_user(email='root@example.com', password='pw', role='admin',
+                                                    phone_number='9876543210')
+        self.client.force_login(self.admin)
+
+    def gym(self, **kwargs):
+        return GymOffice.objects.create(name=kwargs.pop('name', 'Old Gym'), address='-',
+                                        email=kwargs.pop('email', 'old@example.com'), phone='9876543210', **kwargs)
+
+    def test_link_trial_gym_from_start_trial_page(self):
+        gym = self.gym()  # default 15-day trial
+        lead = make_lead()
+        page = self.client.get(reverse('gym-crm-start-trial', args=[lead.pk]))
+        self.assertContains(page, 'Link an existing gym account')
+        self.assertContains(page, 'Old Gym')
+        response = self.client.post(reverse('gym-crm-start-trial', args=[lead.pk]),
+                                    {'mode': 'existing', 'existing_gym': gym.pk})
+        self.assertRedirects(response, reverse('gym-crm-lead-detail', args=[lead.pk]))
+        lead.refresh_from_db()
+        self.assertEqual((lead.status, lead.gym), ('TRIAL', gym))
+        self.assertEqual(GymOffice.objects.count(), 1)  # nothing new created
+        self.assertIn('Linked to existing gym', lead.followups.first().summary)
+
+    def test_link_active_gym_marks_won(self):
+        gym = self.gym(subscription_valid_until=timezone.localdate() + timedelta(days=100))
+        lead = make_lead()
+        services.link_existing_gym(lead, gym)
+        lead.refresh_from_db()
+        self.assertEqual(lead.status, 'WON')
+
+    def test_gym_linked_to_other_open_lead_is_refused(self):
+        gym = self.gym()
+        services.link_existing_gym(make_lead(gym_name='A'), gym)
+        lead = make_lead(gym_name='B')
+        response = self.client.post(reverse('gym-crm-start-trial', args=[lead.pk]),
+                                    {'mode': 'existing', 'existing_gym': gym.pk})
+        self.assertContains(response, 'already linked to lead')
+        lead.refresh_from_db()
+        self.assertIsNone(lead.gym)
+
+    def test_convert_by_linking_existing_trial_gym(self):
+        gym = self.gym()
+        lead = make_lead()
+        response = self.client.post(reverse('gym-crm-convert', args=[lead.pk]),
+                                    {'mode': 'existing', 'existing_gym': gym.pk, 'months': 12})
+        self.assertRedirects(response, reverse('gym-office-detail', args=[gym.pk]), fetch_redirect_response=False)
+        lead.refresh_from_db(); gym.refresh_from_db()
+        self.assertEqual(lead.status, 'WON')
+        self.assertTrue(gym.is_subscription_active())
+        self.assertFalse(gym.is_trial_active())
+
+    def test_new_mode_still_requires_account_fields(self):
+        lead = make_lead()
+        response = self.client.post(reverse('gym-crm-start-trial', args=[lead.pk]), {'mode': 'new'})
+        self.assertContains(response, 'required to create a new gym')
+        self.assertFalse(GymOffice.objects.exists())
+
+
+class AdminSettingsPageTests(TestCase):
+    def setUp(self):
+        self.admin = CustomUser.objects.create_user(email='root@example.com', password='old-pass-123', role='admin',
+                                                    phone_number='9876543210')
+        self.client.force_login(self.admin)
+
+    def test_tabs_render_and_menu_links(self):
+        for tab in ('profile', 'security', 'integrations'):
+            response = self.client.get(reverse('admin-settings') + f'?tab={tab}')
+            self.assertEqual(response.status_code, 200, tab)
+        page = self.client.get(reverse('admin-dashboard'))
+        self.assertContains(page, reverse('admin-settings'))  # sidebar + profile menu
+
+    def test_profile_and_password(self):
+        self.client.post(reverse('admin-settings'), {'section': 'profile', 'username': 'Pramod', 'phone_number': '9123456789'})
+        self.admin.refresh_from_db()
+        self.assertEqual((self.admin.username, self.admin.phone_number), ('Pramod', '9123456789'))
+        response = self.client.post(reverse('admin-settings'), {'section': 'security', 'old_password': 'old-pass-123',
+                                    'new_password1': 'N3w-strong-pass!', 'new_password2': 'N3w-strong-pass!'})
+        self.assertRedirects(response, reverse('admin-settings') + '?tab=security')
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_password('N3w-strong-pass!'))
+        self.assertEqual(self.client.get(reverse('admin-settings')).status_code, 200)  # still signed in
+
+    def test_non_admin_cannot_open(self):
+        self.client.logout()
+        gym = GymOffice.objects.create(name='G', address='-', email='gym@example.com', phone='9876543210')
+        gym_user = CustomUser.objects.create_user(email='g@example.com', password='pw', role='gym_admin',
+                                                  phone_number='9876543210', gym=gym)
+        self.client.force_login(gym_user)
+        self.assertNotEqual(self.client.get(reverse('admin-settings')).status_code, 200)
+
+
+class LeadListTests(TestCase):
+    def setUp(self):
+        self.admin = CustomUser.objects.create_user(email='root@example.com', password='pw', role='admin',
+                                                    phone_number='9876543210')
+        self.client.force_login(self.admin)
+        now = timezone.now()
+        for i in range(30):
+            lead = make_lead(gym_name=f'Gym {i:02d}', priority='HIGH' if i % 3 == 0 else 'LOW',
+                             source='Referral' if i % 2 else 'Website', estimated_value=i * 1000,
+                             next_followup_date=now + timedelta(days=i))
+            GymLead.objects.filter(pk=lead.pk).update(created_at=now - timedelta(days=i))
+
+    def names(self, response):
+        return [l.gym_name for l in response.context['leads']]
+
+    def get(self, **params):
+        return self.client.get(reverse('gym-crm'), params)
+
+    def test_paginates(self):
+        r = self.get()
+        self.assertEqual(len(r.context['leads']), 25)
+        self.assertEqual(r.context['page'].paginator.count, 30)
+        self.assertContains(r, 'Showing 1–25 of 30 leads')
+        r = self.get(page=2)
+        self.assertEqual(len(r.context['leads']), 5)
+        self.assertEqual(len(self.get(per_page=10).context['leads']), 10)
+        self.assertEqual(len(self.get(per_page=999).context['leads']), 25)  # invalid falls back
+
+    def test_sorting(self):
+        self.assertEqual(self.names(self.get(sort='gym', dir='asc'))[:2], ['Gym 00', 'Gym 01'])
+        self.assertEqual(self.names(self.get(sort='gym', dir='desc'))[0], 'Gym 29')
+        self.assertEqual(self.names(self.get(sort='value', dir='desc'))[0], 'Gym 29')
+        self.assertEqual(self.names(self.get(sort='created', dir='desc'))[0], 'Gym 00')
+        r = self.get(sort='gym', dir='asc')
+        self.assertContains(r, 'aria-sort="ascending"')
+
+    def test_filters_and_date_range(self):
+        r = self.get(priority='HIGH')
+        self.assertEqual(r.context['page'].paginator.count, 10)
+        self.assertEqual(self.get(source='Referral').context['page'].paginator.count, 15)
+        self.assertEqual(self.get(range='7d').context['page'].paginator.count, 7)  # created in last 7 days
+        r = self.get(date_field='next', range='custom', **{'from': timezone.localdate().isoformat(),
+                     'to': (timezone.localdate() + timedelta(days=2)).isoformat()})
+        self.assertEqual(r.context['page'].paginator.count, 3)
+        self.assertContains(r, 'Next follow-up:')  # filter chip
+        self.assertEqual(self.get(q='Gym 05').context['page'].paginator.count, 1)
+        # tab counts follow the filters
+        self.assertIn(('all', 'All', 10), self.get(priority='HIGH').context['tabs'])
+
+    def test_bad_params_do_not_crash(self):
+        r = self.get(sort='nope', dir='sideways', page='x', range='zzz', **{'from': 'bad-date'})
+        self.assertEqual(r.status_code, 200)
+
+    @mock.patch.dict('os.environ', {'BYTEBOOT_CRM_URL': 'http://bb', 'CRM_SYNC_TOKEN': 't'})
+    def test_sync_now_does_not_redirect_offsite(self):
+        with mock.patch.object(sync, 'push_pending', return_value=(0, 0)):
+            r = self.client.post(reverse('gym-crm-sync-now'), {'next': 'https://evil.example/'})
+            self.assertRedirects(r, reverse('gym-crm'), fetch_redirect_response=False)
+            r = self.client.post(reverse('gym-crm-sync-now'), {'next': '/auth/users/dashboard/crm/?tab=all'})
+            self.assertEqual(r['Location'], '/auth/users/dashboard/crm/?tab=all')

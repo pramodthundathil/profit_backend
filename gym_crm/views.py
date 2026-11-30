@@ -1,9 +1,14 @@
 import secrets
+from datetime import datetime, timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, Q
+from django.db import transaction
+from django.core.paginator import Paginator
+from django.db.models import Count, F, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -11,7 +16,7 @@ from home.decorators import admin_only
 
 from . import services, sync
 from .forms import ConvertForm, FollowupForm, GymLeadForm, StartTrialForm, SyncConfigForm
-from .models import CrmSyncConfig, GymLead
+from .models import ORIGIN_CHOICES, PRIORITY_CHOICES, CrmSyncConfig, GymLead
 
 TABS = (
     ('open', 'Open'),
@@ -49,18 +54,72 @@ def _tab_filter(qs, tab):
     return qs
 
 
+SORTS = {
+    'lead': 'lead_number', 'gym': 'gym_name', 'stage': 'status', 'priority': 'priority',
+    'next': 'next_followup_date', 'last': 'last_followup_date', 'created': 'created_at', 'value': 'estimated_value',
+}
+DEFAULT_DIRS = {'next': 'asc', 'gym': 'asc', 'lead': 'asc', 'stage': 'asc', 'priority': 'desc',
+                'created': 'desc', 'last': 'desc', 'value': 'desc'}
+DATE_FIELDS = (('created', 'Created', 'created_at'), ('next', 'Next follow-up', 'next_followup_date'),
+               ('last', 'Last follow-up', 'last_followup_date'))
+RANGES = (('today', 'Today'), ('7d', 'Last 7 days'), ('30d', 'Last 30 days'), ('month', 'This month'),
+          ('next7', 'Next 7 days'), ('custom', 'Custom'))
+PER_PAGE = (10, 25, 50, 100)
+
+
+def _parse_date(value):
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').date() if value else None
+    except ValueError:
+        return None
+
+
+def _date_window(rng, start, end):
+    today = timezone.localdate()
+    return {
+        'today': (today, today),
+        '7d': (today - timedelta(days=6), today),
+        '30d': (today - timedelta(days=29), today),
+        'month': (today.replace(day=1), today),
+        'next7': (today, today + timedelta(days=6)),
+    }.get(rng, (start, end))
+
+
 @login_required
 @admin_only
 def lead_list(request):
-    tab = request.GET.get('tab', 'open')
-    if tab not in dict(TABS):
-        tab = 'open'
-    q = request.GET.get('q', '').strip()
+    g = request.GET
+    tab = g.get('tab', 'open') if g.get('tab', 'open') in dict(TABS) else 'open'
+    q = g.get('q', '').strip()
+    priority = g.get('priority', '') if g.get('priority', '') in dict(PRIORITY_CHOICES) else ''
+    source = g.get('source', '').strip()
+    origin = g.get('origin', '') if g.get('origin', '') in dict(ORIGIN_CHOICES) else ''
+    date_field = g.get('date_field', 'created') if g.get('date_field') in {d[0] for d in DATE_FIELDS} else 'created'
+    rng = g.get('range', '') if g.get('range', '') in dict(RANGES) else ''
+    date_from, date_to = _date_window(rng, _parse_date(g.get('from')), _parse_date(g.get('to')))
+    if date_from and date_to and date_from > date_to:
+        date_from, date_to = date_to, date_from
 
     base = GymLead.objects.all()
+    filtered = base
+    if q:
+        filtered = filtered.filter(Q(gym_name__icontains=q) | Q(contact_person__icontains=q) | Q(phone__icontains=q)
+                                   | Q(email__icontains=q) | Q(lead_number__icontains=q))
+    if priority:
+        filtered = filtered.filter(priority=priority)
+    if source:
+        filtered = filtered.filter(source=source)
+    if origin:
+        filtered = filtered.filter(origin=origin)
+    column = dict((d[0], d[2]) for d in DATE_FIELDS)[date_field]
+    if date_from:
+        filtered = filtered.filter(**{f'{column}__date__gte': date_from})
+    if date_to:
+        filtered = filtered.filter(**{f'{column}__date__lte': date_to})
+
     today = timezone.localdate()
     open_q = ~Q(status__in=('WON', 'LOST'))
-    counts = base.aggregate(
+    count_spec = dict(
         open=Count('id', filter=open_q),
         today=Count('id', filter=open_q & Q(next_followup_date__date=today)),
         overdue=Count('id', filter=open_q & Q(next_followup_date__date__lt=today)),
@@ -69,23 +128,56 @@ def lead_list(request):
         lost=Count('id', filter=Q(status='LOST')),
         all=Count('id'),
     )
+    counts = base.aggregate(**count_spec)            # headline tiles: everything
+    tab_counts = filtered.aggregate(**count_spec)    # tabs: within the current filters
     closed = (counts['won'] or 0) + (counts['lost'] or 0)
     conversion_rate = round(counts['won'] * 100 / closed) if closed else 0
 
-    leads = _tab_filter(base, tab).select_related('gym')
-    if q:
-        leads = leads.filter(Q(gym_name__icontains=q) | Q(contact_person__icontains=q) | Q(phone__icontains=q)
-                             | Q(email__icontains=q) | Q(lead_number__icontains=q))
-    if tab in ('open', 'today', 'overdue'):
-        leads = leads.order_by('next_followup_date', '-created_at')
+    sort = g.get('sort') if g.get('sort') in SORTS else ('next' if tab in ('open', 'today', 'overdue') else 'created')
+    direction = g.get('dir') if g.get('dir') in ('asc', 'desc') else DEFAULT_DIRS[sort]
+    order = F(SORTS[sort]).desc(nulls_last=True) if direction == 'desc' else F(SORTS[sort]).asc(nulls_last=True)
+    leads = _tab_filter(filtered, tab).select_related('gym').order_by(order, '-id')
 
+    try:
+        per_page = int(g.get('per_page', 25))
+    except ValueError:
+        per_page = 25
+    per_page = per_page if per_page in PER_PAGE else 25
+    page = Paginator(leads, per_page).get_page(g.get('page'))
+
+    chips = []
+    if q:
+        chips.append(('q', f'Search: {q}'))
+    if priority:
+        chips.append(('priority', f'Priority: {dict(PRIORITY_CHOICES)[priority]}'))
+    if source:
+        chips.append(('source', f'Source: {source}'))
+    if origin:
+        chips.append(('origin', f'From: {dict(ORIGIN_CHOICES)[origin]}'))
+    if date_from or date_to:
+        label = dict((d[0], d[1]) for d in DATE_FIELDS)[date_field]
+        span = dict(RANGES).get(rng) if rng and rng != 'custom' else \
+            f"{date_from:%d %b %Y}" + (f" – {date_to:%d %b %Y}" if date_to and date_to != date_from else '') if date_from \
+            else f"until {date_to:%d %b %Y}"
+        chips.append(('dates', f'{label}: {span}'))
+
+    sources = sorted(set(GymLead.objects.exclude(source='').values_list('source', flat=True)))
     return render(request, 'admin/crm/lead_list.html', {
-        'leads': leads[:500],
+        'page': page,
+        'leads': page.object_list,
+        'page_range': page.paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1),
         'tab': tab,
-        'tabs': [(key, label, counts.get(key, 0)) for key, label in TABS],
+        'tabs': [(key, label, tab_counts.get(key, 0)) for key, label in TABS],
         'counts': counts,
         'conversion_rate': conversion_rate,
-        'q': q,
+        'q': q, 'priority': priority, 'source': source, 'origin': origin,
+        'date_field': date_field, 'range': rng,
+        'date_from': date_from.isoformat() if date_from else '', 'date_to': date_to.isoformat() if date_to else '',
+        'sort': sort, 'direction': direction, 'default_dirs': DEFAULT_DIRS,
+        'per_page': per_page, 'per_page_options': PER_PAGE,
+        'priority_choices': PRIORITY_CHOICES, 'origin_choices': ORIGIN_CHOICES, 'sources': sources,
+        'date_fields': DATE_FIELDS, 'ranges': RANGES,
+        'chips': chips, 'filters_active': bool(chips),
         'sync_configured': sync.is_configured(),
         'pending_sync': base.filter(Q(needs_sync=True) | Q(followups__needs_sync=True)).distinct().count(),
     })
@@ -159,21 +251,27 @@ def lead_start_trial(request, pk):
     if lead.status == 'WON' or lead.gym_id:
         messages.warning(request, 'This lead already has a gym.')
         return redirect('gym-crm-lead-detail', pk=lead.pk)
-    form = StartTrialForm(request.POST or None, initial={
+    form = StartTrialForm(request.POST or None, lead=lead, initial={
         'email': lead.email, 'phone': services.normalize_phone(lead.phone), 'address': lead.address,
     })
     if request.method == 'POST' and form.is_valid():
         data = form.cleaned_data
         try:
-            gym, _ = services.start_trial(
-                lead, email=data['email'], phone=data['phone'], password=data['password'],
-                address=data['address'], trial_days=data['trial_days'], staff_name=_staff_name(request.user),
-            )
+            if data['mode'] == 'existing':
+                gym, _ = services.link_existing_gym(lead, data['existing_gym'], staff_name=_staff_name(request.user))
+                done = f'Lead linked to existing gym "{gym.name}" ({lead.get_status_display()}).'
+            else:
+                gym, _ = services.start_trial(
+                    lead, email=data['email'], phone=data['phone'], password=data['password'],
+                    address=data['address'], trial_days=data['trial_days'] or services.DEFAULT_TRIAL_DAYS,
+                    staff_name=_staff_name(request.user),
+                )
+                done = f'Trial started. Gym "{gym.name}" was created.'
         except services.LeadActionError as exc:
             form.add_error(None, str(exc))
         else:
             _push(request, lead)
-            messages.success(request, f'Trial started. Gym "{gym.name}" was created.')
+            messages.success(request, done)
             return redirect('gym-crm-lead-detail', pk=lead.pk)
     return render(request, 'admin/crm/lead_action.html', {
         'lead': lead, 'form': form, 'action': 'trial',
@@ -189,17 +287,24 @@ def lead_convert(request, pk):
         messages.warning(request, 'This lead is already converted.')
         return redirect('gym-crm-lead-detail', pk=lead.pk)
     needs_account = not lead.gym or lead.gym.is_deleted
-    form = ConvertForm(request.POST or None, needs_account=needs_account, initial={
+    form = ConvertForm(request.POST or None, lead=lead, needs_account=needs_account, initial={
         'email': lead.email, 'phone': services.normalize_phone(lead.phone), 'address': lead.address,
     })
     if request.method == 'POST' and form.is_valid():
         data = form.cleaned_data
         try:
-            gym, _ = services.convert(
-                lead, months=data['months'], email=data.get('email', ''), phone=data.get('phone', ''),
-                password=data.get('password', ''), address=data.get('address', ''),
-                staff_name=_staff_name(request.user),
-            )
+            with transaction.atomic():
+                if data.get('mode') == 'existing':
+                    services.link_existing_gym(lead, data['existing_gym'], staff_name=_staff_name(request.user))
+                    lead.refresh_from_db()
+                if lead.status == 'WON':
+                    gym = lead.gym  # linked gym already had an active plan
+                else:
+                    gym, _ = services.convert(
+                        lead, months=data['months'], email=data.get('email', ''), phone=data.get('phone', ''),
+                        password=data.get('password', ''), address=data.get('address', ''),
+                        staff_name=_staff_name(request.user),
+                    )
         except services.LeadActionError as exc:
             form.add_error(None, str(exc))
         else:
@@ -218,44 +323,21 @@ def lead_convert(request, pk):
 def sync_now(request):
     if not sync.is_configured():
         messages.error(request, 'Sync is not set up yet. Enter the ByteBoot Day address and token.')
-        return redirect('gym-crm-sync-settings')
+        return redirect(reverse('admin-settings') + '?tab=integrations')
     everything = request.POST.get('scope') == 'all'
     pushed, failed = sync.push_pending(everything=everything)
     if failed:
         messages.warning(request, f'{pushed} lead(s) synced, {failed} could not reach ByteBoot Day.')
     else:
         messages.success(request, f'{pushed} lead(s) synced with ByteBoot Day.')
-    return redirect(request.POST.get('next') or 'gym-crm')
+    next_url = request.POST.get('next', '')
+    if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+        return redirect(next_url)
+    return redirect('gym-crm')
 
 
 @login_required
 @admin_only
 def sync_settings(request):
-    config = CrmSyncConfig.load()
-    if request.method == 'POST':
-        if request.POST.get('generate_token'):
-            config.token = secrets.token_urlsafe(32)
-            config.byteboot_url = request.POST.get('byteboot_url', config.byteboot_url).strip().rstrip('/')
-            config.save()
-            messages.success(request, 'New token generated. Copy it into ByteBoot Day sync settings.')
-            return redirect('gym-crm-sync-settings')
-        form = SyncConfigForm(request.POST, instance=config)
-        if form.is_valid():
-            form.save()
-            if request.POST.get('test'):
-                ok, message = sync.test_connection()
-                (messages.success if ok else messages.error)(request, message)
-            else:
-                messages.success(request, 'Sync settings saved.')
-            return redirect('gym-crm-sync-settings')
-    else:
-        form = SyncConfigForm(instance=config)
-    return render(request, 'admin/crm/sync_settings.html', {
-        'form': form,
-        'config': config,
-        'configured': sync.is_configured(),
-        'from_env': not config.pk and sync.is_configured(),
-        'pending': GymLead.objects.filter(Q(needs_sync=True) | Q(followups__needs_sync=True)).distinct().count(),
-        'total': GymLead.objects.count(),
-        'inbound_url': request.build_absolute_uri('/crm-sync/'),
-    })
+    """CRM sync now lives in the common super admin Settings page."""
+    return redirect(reverse('admin-settings') + '?tab=integrations')

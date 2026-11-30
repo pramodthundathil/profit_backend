@@ -1,6 +1,44 @@
 {% extends 'admin/console_base.html' %}
+{% load crm_tags %}
 
 {% block title %}Gym CRM{% endblock %}
+
+{% block extra_css %}
+<style>
+    .crm-filters { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(140px, 1fr)); gap: .75rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
+    .crm-dates { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(160px, 1fr) repeat(2, minmax(140px, 1fr)) auto; gap: .75rem; padding: 0 1.25rem 1rem; border-bottom: 1px solid var(--line); align-items: end; }
+    .crm-filters .form-label, .crm-dates .form-label { font-size: .75rem; font-weight: 700; color: var(--ink-2); margin-bottom: .3rem; text-transform: uppercase; letter-spacing: .03em; }
+    .crm-search { position: relative; }
+    .crm-search i { position: absolute; left: .8rem; top: 50%; transform: translateY(-50%); color: var(--ink-2); }
+    .crm-search input { padding-left: 2.2rem; }
+    .crm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
+    .chip { display: inline-flex; align-items: center; gap: .35rem; background: var(--warn-bg); color: var(--warn); border-radius: 99px; padding: .25rem .4rem .25rem .75rem; font-size: .8rem; font-weight: 700; text-decoration: none; }
+    .chip:hover { filter: brightness(.96); color: var(--warn); }
+    .chip i { font-size: .95rem; }
+    .crm-count { color: var(--ink-2); font-size: .85rem; margin-left: auto; }
+    .sort-link { color: inherit; text-decoration: none; white-space: nowrap; display: inline-flex; gap: .3rem; align-items: center; }
+    .sort-link i { opacity: .35; font-size: .8rem; }
+    .sort-link.is-active, .sort-link:hover { color: var(--ink); }
+    .sort-link.is-active i { opacity: 1; color: var(--orange); }
+    .crm-table td { vertical-align: middle; }
+    .crm-table .lead-name { font-weight: 800; color: var(--ink); text-decoration: none; }
+    .crm-table .lead-name:hover { color: var(--orange); }
+    .prio { display: inline-flex; align-items: center; gap: .35rem; font-size: .82rem; font-weight: 700; }
+    .prio::before { content: ''; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
+    .prio.LOW { color: var(--neutral); } .prio.MEDIUM { color: #2f6fb3; } .prio.HIGH { color: var(--warn); } .prio.URGENT { color: var(--bad); }
+    .crm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; justify-content: space-between; padding: .9rem 1.25rem; border-top: 1px solid var(--line); }
+    .crm-foot .pagination { margin: 0; }
+    .crm-foot .page-link { color: var(--ink); border-color: var(--line); font-weight: 700; min-width: 2.25rem; text-align: center; }
+    .crm-foot .page-item.active .page-link { background: var(--orange); border-color: var(--orange); color: #fff; }
+    .crm-foot .page-item.disabled .page-link { color: var(--ink-2); }
+    @media (max-width: 991.98px) {
+        .crm-filters { grid-template-columns: 1fr 1fr; }
+        .crm-filters .crm-search-wrap { grid-column: 1 / -1; }
+        .crm-dates { grid-template-columns: 1fr 1fr; }
+        .crm-dates .crm-date-actions { grid-column: 1 / -1; }
+    }
+</style>
+{% endblock %}
 
 {% block content %}
 <div class="page-head">
@@ -8,17 +46,16 @@
     <div class="d-flex flex-wrap gap-2">
         {% if sync_configured %}
         <form method="post" action="{% url 'gym-crm-sync-now' %}">{% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
             <button type="submit" class="btn btn-soft"><i class="bi bi-arrow-repeat me-1"></i> Sync now{% if pending_sync %} ({{ pending_sync }} pending){% endif %}</button>
         </form>
         {% endif %}
-        <a href="{% url 'gym-crm-sync-settings' %}" class="btn btn-soft"><i class="bi bi-gear me-1"></i> Sync settings</a>
         <a href="{% url 'gym-crm-lead-create' %}" class="btn btn-brand"><i class="bi bi-plus-lg me-1"></i> New lead</a>
     </div>
 </div>
 
 {% if not sync_configured %}
-<div class="note mb-3 align-items-center"><i class="bi bi-plug"></i><div class="flex-grow-1">ByteBoot Day sync is off.{% if pending_sync %} {{ pending_sync }} lead{{ pending_sync|pluralize }} will sync once it is set up.{% endif %}</div>
-    <a href="{% url 'gym-crm-sync-settings' %}" class="btn btn-brand btn-sm text-nowrap">Set up sync</a></div>
+<div class="note mb-3"><i class="bi bi-plug"></i><div>ByteBoot Day sync is off. Turn it on in <a href="{% url 'admin-settings' %}?tab=integrations">Settings › Integrations</a>.{% if pending_sync %} {{ pending_sync }} lead{{ pending_sync|pluralize }} will sync once it is on.{% endif %}</div></div>
 {% endif %}
 
 <div class="tiles">
@@ -32,34 +69,121 @@
 <section class="panel h-auto">
     <ul class="nav seg">
         {% for key, label, count in tabs %}
-        <li class="nav-item"><a class="nav-link {% if tab == key %}active{% endif %}" href="?tab={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ label }} ({{ count }})</a></li>
+        <li class="nav-item"><a class="nav-link {% if tab == key %}active{% endif %}" {% if tab == key %}aria-current="page"{% endif %} href="{% qs tab=key %}">{{ label }} ({{ count }})</a></li>
         {% endfor %}
     </ul>
-    <div class="tab-tools">
-        <form method="get" class="d-flex gap-2">
-            <input type="hidden" name="tab" value="{{ tab }}">
-            <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search name, phone, email, lead no." aria-label="Search leads">
-            <button class="btn btn-soft" type="submit">Search</button>
-        </form>
+
+    <form method="get" id="crmFilters" aria-label="Filter leads">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <input type="hidden" name="sort" value="{{ sort }}">
+        <input type="hidden" name="dir" value="{{ direction }}">
+        <input type="hidden" name="per_page" value="{{ per_page }}">
+        <div class="crm-filters">
+            <div class="crm-search-wrap">
+                <label class="form-label" for="f-q">Search</label>
+                <div class="crm-search"><i class="bi bi-search" aria-hidden="true"></i>
+                    <input id="f-q" type="search" name="q" value="{{ q }}" class="form-control" placeholder="Gym, contact, phone, email or lead no.">
+                </div>
+            </div>
+            <div>
+                <label class="form-label" for="f-priority">Priority</label>
+                <select id="f-priority" name="priority" class="form-select" data-autosubmit>
+                    <option value="">All priorities</option>
+                    {% for code, label in priority_choices %}<option value="{{ code }}" {% if priority == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="f-source">Source</label>
+                <select id="f-source" name="source" class="form-select" data-autosubmit>
+                    <option value="">All sources</option>
+                    {% for s in sources %}<option value="{{ s }}" {% if source == s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="f-origin">Created in</label>
+                <select id="f-origin" name="origin" class="form-select" data-autosubmit>
+                    <option value="">Both apps</option>
+                    {% for code, label in origin_choices %}<option value="{{ code }}" {% if origin == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        <div class="crm-dates">
+            <div>
+                <label class="form-label" for="f-date-field">Date</label>
+                <select id="f-date-field" name="date_field" class="form-select">
+                    {% for key, label, col in date_fields %}<option value="{{ key }}" {% if date_field == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="f-range">Period</label>
+                <select id="f-range" name="range" class="form-select">
+                    <option value="">Any time</option>
+                    {% for key, label in ranges %}<option value="{{ key }}" {% if range == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="f-from">From</label>
+                <input id="f-from" type="date" name="from" value="{{ date_from }}" class="form-control">
+            </div>
+            <div>
+                <label class="form-label" for="f-to">To</label>
+                <input id="f-to" type="date" name="to" value="{{ date_to }}" class="form-control">
+            </div>
+            <div class="crm-date-actions d-flex gap-2">
+                <button type="submit" class="btn btn-brand"><i class="bi bi-funnel me-1"></i> Apply</button>
+                {% if filters_active %}<a href="?tab={{ tab }}" class="btn btn-soft">Clear</a>{% endif %}
+            </div>
+        </div>
+    </form>
+
+    <div class="crm-bar">
+        {% for key, label in chips %}
+            {% if key == 'dates' %}
+            <a class="chip" href="{% qs range='' from='' to='' date_field='' %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x-circle-fill" aria-hidden="true"></i></a>
+            {% elif key == 'q' %}<a class="chip" href="{% qs q='' %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x-circle-fill" aria-hidden="true"></i></a>
+            {% elif key == 'priority' %}<a class="chip" href="{% qs priority='' %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x-circle-fill" aria-hidden="true"></i></a>
+            {% elif key == 'source' %}<a class="chip" href="{% qs source='' %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x-circle-fill" aria-hidden="true"></i></a>
+            {% elif key == 'origin' %}<a class="chip" href="{% qs origin='' %}" aria-label="Remove filter {{ label }}">{{ label }} <i class="bi bi-x-circle-fill" aria-hidden="true"></i></a>
+            {% endif %}
+        {% empty %}
+            <span class="cell-sub">No filters applied.</span>
+        {% endfor %}
+        <span class="crm-count" aria-live="polite">
+            {% if page.paginator.count %}Showing {{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }} lead{{ page.paginator.count|pluralize }}{% else %}No leads{% endif %}
+        </span>
     </div>
+
     {% if leads %}
-    <div class="table-responsive"><table class="table table-hover table-stack">
-        <thead><tr><th>Gym</th><th>Contact</th><th>Stage</th><th>Next follow-up</th><th>Gym account</th><th class="text-end">Actions</th></tr></thead>
+    <div class="table-responsive"><table class="table table-hover table-stack crm-table mb-0">
+        <thead><tr>
+            {% sort_th 'gym' 'Gym' %}
+            <th>Contact</th>
+            {% sort_th 'stage' 'Stage' %}
+            {% sort_th 'priority' 'Priority' %}
+            {% sort_th 'next' 'Next follow-up' %}
+            {% sort_th 'created' 'Created' %}
+            {% sort_th 'value' 'Value' 'text-end' %}
+            <th>Gym account</th>
+            <th class="text-end"><span class="visually-hidden">Actions</span></th>
+        </tr></thead>
         <tbody>
         {% for lead in leads %}
             <tr>
-                <td><a class="cell-main" href="{% url 'gym-crm-lead-detail' lead.pk %}">{{ lead.gym_name }}</a>
-                    <div class="cell-sub">{{ lead.lead_number }}{% if lead.origin == 'BYTEBOOT' %} · from ByteBoot Day{% endif %}{% if lead.needs_sync and sync_configured %} · <i class="bi bi-cloud-slash" title="Not synced yet"></i>{% endif %}</div></td>
+                <td><a class="lead-name" href="{% url 'gym-crm-lead-detail' lead.pk %}">{{ lead.gym_name }}</a>
+                    <div class="cell-sub">{{ lead.lead_number }}{% if lead.origin == 'BYTEBOOT' %} · ByteBoot Day{% endif %}{% if lead.needs_sync and sync_configured %} · <i class="bi bi-cloud-slash" title="Not synced yet"></i><span class="visually-hidden">Not synced yet</span>{% endif %}</div></td>
                 <td data-label="Contact"><div><div>{{ lead.contact_person }}</div><div class="cell-sub">{{ lead.phone }}</div></div></td>
                 <td data-label="Stage">{% include "admin/crm/_status_pill.html" %}</td>
+                <td data-label="Priority"><span class="prio {{ lead.priority }}">{{ lead.get_priority_display }}</span></td>
                 <td data-label="Next follow-up">{% include "admin/crm/_followup_due.html" %}</td>
+                <td data-label="Created"><div>{{ lead.created_at|date:"d M Y" }}</div><div class="cell-sub">{{ lead.source }}</div></td>
+                <td data-label="Value" class="text-end">{% if lead.estimated_value %}₹{{ lead.estimated_value|floatformat:0 }}{% else %}<span class="cell-sub">-</span>{% endif %}</td>
                 <td data-label="Gym account">{% if lead.gym %}<a href="{% url 'gym-office-detail' lead.gym.pk %}">{{ lead.gym.name }}</a>{% else %}<span class="cell-sub">None yet</span>{% endif %}</td>
                 <td class="text-end text-nowrap">
                     {% if not lead.gym and lead.status != 'WON' and lead.status != 'LOST' %}
-                    <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-start-trial' lead.pk %}" title="Start trial">Trial</a>
+                    <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-start-trial' lead.pk %}">Trial</a>
                     {% endif %}
                     {% if lead.status != 'WON' and lead.status != 'LOST' %}
-                    <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-convert' lead.pk %}" title="Convert">Convert</a>
+                    <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-convert' lead.pk %}">Convert</a>
                     {% endif %}
                     <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-lead-detail' lead.pk %}" aria-label="Open {{ lead.gym_name }}"><i class="bi bi-chevron-right"></i></a>
                 </td>
@@ -67,8 +191,53 @@
         {% endfor %}
         </tbody>
     </table></div>
+
+    <div class="crm-foot">
+        <form method="get" class="d-flex align-items-center gap-2">
+            {% for key, values in request.GET.lists %}{% if key != 'per_page' and key != 'page' %}{% for v in values %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}{% endif %}{% endfor %}
+            <label for="f-per-page" class="cell-sub text-nowrap">Rows per page</label>
+            <select id="f-per-page" name="per_page" class="form-select form-select-sm" style="width:auto" data-autosubmit>
+                {% for n in per_page_options %}<option value="{{ n }}" {% if per_page == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+            </select>
+        </form>
+        {% if page.has_other_pages %}
+        <nav aria-label="Lead pages">
+            <ul class="pagination pagination-sm">
+                <li class="page-item {% if not page.has_previous %}disabled{% endif %}">
+                    {% if page.has_previous %}<a class="page-link" href="{% qs page=page.previous_page_number %}" aria-label="Previous page"><i class="bi bi-chevron-left"></i></a>{% else %}<span class="page-link"><i class="bi bi-chevron-left"></i></span>{% endif %}
+                </li>
+                {% for n in page_range %}
+                    {% if n == page.paginator.ELLIPSIS %}<li class="page-item disabled"><span class="page-link">…</span></li>
+                    {% elif n == page.number %}<li class="page-item active" aria-current="page"><span class="page-link">{{ n }}</span></li>
+                    {% else %}<li class="page-item"><a class="page-link" href="{% qs page=n %}">{{ n }}</a></li>{% endif %}
+                {% endfor %}
+                <li class="page-item {% if not page.has_next %}disabled{% endif %}">
+                    {% if page.has_next %}<a class="page-link" href="{% qs page=page.next_page_number %}" aria-label="Next page"><i class="bi bi-chevron-right"></i></a>{% else %}<span class="page-link"><i class="bi bi-chevron-right"></i></span>{% endif %}
+                </li>
+            </ul>
+        </nav>
+        {% endif %}
+    </div>
     {% else %}
-    <div class="empty"><i class="bi bi-funnel"></i>No leads here{% if q %} for "{{ q }}"{% endif %}.</div>
+    <div class="empty"><i class="bi bi-funnel"></i>
+        {% if filters_active %}No leads match these filters. <a href="?tab={{ tab }}">Clear filters</a>{% else %}No leads here yet. <a href="{% url 'gym-crm-lead-create' %}">Add a lead</a>{% endif %}
+    </div>
     {% endif %}
 </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    // Dropdown filters apply straight away; dates apply with the button.
+    document.querySelectorAll('[data-autosubmit]').forEach(el => el.addEventListener('change', () => el.form.submit()));
+    // Typing a date switches the period to Custom; picking a period clears manual dates.
+    const range = document.getElementById('f-range'), from = document.getElementById('f-from'), to = document.getElementById('f-to');
+    [from, to].forEach(el => el.addEventListener('change', () => { if (from.value || to.value) range.value = 'custom'; }));
+    range.addEventListener('change', () => {
+        if (range.value !== 'custom') { from.value = ''; to.value = ''; range.form.submit(); }
+        else from.focus();
+    });
+})();
+</script>
 {% endblock %}

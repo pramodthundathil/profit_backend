@@ -4,7 +4,9 @@ from django import forms
 from django.utils import timezone
 
 from .models import MANUAL_STATUS_CHOICES, METHOD_CHOICES, CrmSyncConfig, GymLead
-from .services import DEFAULT_TRIAL_DAYS, normalize_phone, validate_gym_account
+from home.models import GymOffice
+
+from .services import DEFAULT_TRIAL_DAYS, normalize_phone, validate_gym_account, validate_link
 
 TEXT = {'class': 'form-control'}
 SELECT = {'class': 'form-select'}
@@ -78,18 +80,60 @@ class FollowupForm(forms.Form):
                                     (timezone.localtime() + timedelta(days=1)).replace(hour=10, minute=0))
 
 
+class GymChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, gym):
+        status = gym.get_subscription_status()
+        if not gym.is_active:
+            plan = 'Disabled'
+        elif status['is_subscription_active']:
+            plan = 'Active'
+        elif status['is_trial_active']:
+            plan = f"Trial, {status['days_remaining']} days left"
+        else:
+            plan = 'Expired'
+        linked = ', '.join(l.lead_number for l in gym.crm_leads.all())
+        return f"{gym.name} · {gym.email} · {plan}" + (f" · linked to {linked}" if linked else '')
+
+
 class GymAccountForm(forms.Form):
-    """Login details for the gym that a trial or conversion creates."""
-    email = forms.EmailField(widget=forms.EmailInput(attrs=TEXT), label='Gym login email')
-    phone = forms.CharField(widget=forms.TextInput(attrs=TEXT), label='Gym phone')
+    """Either create a new gym (with its admin login) or link an existing gym account."""
+    mode = forms.ChoiceField(choices=(('new', 'Create a new gym'), ('existing', 'Link an existing gym account')),
+                             initial='new', widget=forms.RadioSelect, label='Gym account')
+    existing_gym = GymChoiceField(queryset=GymOffice.objects.none(), required=False, label='Existing gym',
+                                  widget=forms.Select(attrs=SELECT), empty_label='Choose a gym')
+    email = forms.EmailField(required=False, widget=forms.EmailInput(attrs=TEXT), label='Gym login email')
+    phone = forms.CharField(required=False, widget=forms.TextInput(attrs=TEXT), label='Gym phone')
     address = forms.CharField(required=False, widget=forms.Textarea(attrs={**TEXT, 'rows': 2}))
-    password = forms.CharField(widget=forms.PasswordInput(attrs=TEXT), min_length=6)
-    confirm_password = forms.CharField(widget=forms.PasswordInput(attrs=TEXT), label='Confirm password')
+    password = forms.CharField(required=False, widget=forms.PasswordInput(attrs=TEXT))
+    confirm_password = forms.CharField(required=False, widget=forms.PasswordInput(attrs=TEXT), label='Confirm password')
+
+    def __init__(self, *args, lead=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lead = lead
+        self.fields['existing_gym'].queryset = (
+            GymOffice.objects.filter(is_deleted=False).select_related('license_key')
+            .prefetch_related('crm_leads').order_by('name')
+        )
 
     def clean(self):
         data = super().clean()
+        if data.get('mode') == 'existing':
+            gym = data.get('existing_gym')
+            if not gym:
+                self.add_error('existing_gym', 'Choose the gym to link.')
+            else:
+                for error in validate_link(self.lead, gym):
+                    self.add_error('existing_gym', error)
+            return data
+        for name in ('email', 'phone', 'password'):
+            if not data.get(name):
+                self.add_error(name, 'This field is required to create a new gym.')
+        if self.errors:
+            return data
+        if len(data['password']) < 6:
+            self.add_error('password', 'Password must be at least 6 characters.')
         if data.get('password') != data.get('confirm_password'):
-            raise forms.ValidationError('Passwords do not match.')
+            self.add_error('confirm_password', 'Passwords do not match.')
         data['phone'] = normalize_phone(data.get('phone'))
         for error in validate_gym_account(data.get('email'), data.get('phone'), data.get('password')):
             self.add_error(None, error)
@@ -97,7 +141,7 @@ class GymAccountForm(forms.Form):
 
 
 class StartTrialForm(GymAccountForm):
-    trial_days = forms.IntegerField(min_value=1, max_value=90, initial=DEFAULT_TRIAL_DAYS,
+    trial_days = forms.IntegerField(min_value=1, max_value=90, initial=DEFAULT_TRIAL_DAYS, required=False,
                                     widget=forms.NumberInput(attrs=TEXT), label='Trial length (days)')
 
 
@@ -109,7 +153,7 @@ class ConvertForm(GymAccountForm):
         super().__init__(*args, **kwargs)
         self.needs_account = needs_account
         if not needs_account:
-            for name in ('email', 'phone', 'address', 'password', 'confirm_password'):
+            for name in ('mode', 'existing_gym', 'email', 'phone', 'address', 'password', 'confirm_password'):
                 del self.fields[name]
 
     def clean(self):

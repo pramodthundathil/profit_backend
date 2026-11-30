@@ -73,6 +73,7 @@ class CommentSerializer(serializers.ModelSerializer):
         model = PostComment
         fields = ['id', 'author', 'text', 'can_delete', 'created_at']
         read_only_fields = ['created_at']
+        ref_name = 'CommunityPostComment'  # distinct from member_api CommentSerializer in Swagger
 
     def get_author(self, obj):
         return author_card(obj.author, self.context.get('request'))
