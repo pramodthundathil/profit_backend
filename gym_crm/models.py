@@ -153,6 +153,9 @@ class CrmSyncConfig(models.Model):
     enabled = models.BooleanField(default=True)
     byteboot_url = models.CharField(max_length=255, blank=True, help_text='ByteBoot Day address, e.g. https://day.byteboot.in')
     token = models.CharField(max_length=128, blank=True, help_text='Shared secret; must match ByteBoot Day')
+    last_error = models.TextField(blank=True)
+    last_error_at = models.DateTimeField(null=True, blank=True)
+    last_success_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

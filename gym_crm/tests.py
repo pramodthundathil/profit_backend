@@ -441,3 +441,28 @@ class LiveServerHardeningTests(TestCase):
         response = self.client.post(reverse('crm-sync-ping'), '{}', content_type='application/json',
                                     HTTP_X_CRM_SYNC_TOKEN=TOKEN)
         self.assertEqual(response.status_code, 200)
+
+
+class SyncErrorReportingTests(LiveServerHardeningTests):
+    def test_warning_and_settings_show_real_reason(self):
+        url, _ = self.serve(self.reply(403, b'error code: 1010', [('Server', 'cloudflare')]))
+        self.configure(url)
+        admin = CustomUser.objects.create_user(email='root@example.com', password='pw', role='admin',
+                                               phone_number='9876543210')
+        self.client.force_login(admin)
+        data = {'gym_name': 'Iron Den', 'contact_person': 'Asha', 'phone': '9876543210', 'source': 'Website',
+                'priority': 'MEDIUM', 'status': 'NEW', 'estimated_value': '0'}
+        response = self.client.post(reverse('gym-crm-lead-create'), data, follow=True)
+        self.assertContains(response, 'Cloudflare blocked')
+        page = self.client.get(reverse('admin-settings') + '?tab=integrations')
+        self.assertContains(page, 'Last sync failed')
+
+    def test_diagnose_command_output(self):
+        url, _ = self.serve(self.reply(403, b'error code: 1010', [('Server', 'cloudflare')]))
+        self.configure(url)
+        ok, lines = sync.diagnose()
+        self.assertFalse(ok)
+        text = '\n'.join(lines)
+        self.assertIn('User-Agent sent:  ProFit-CRM-Sync', text)
+        self.assertIn('HTTP 403', text)
+        self.assertIn('Cloudflare blocked', text)
