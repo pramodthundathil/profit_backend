@@ -1,0 +1,107 @@
+{% extends 'admin/console_base.html' %}
+
+{% block title %}{{ lead.gym_name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <nav aria-label="breadcrumb"><ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'gym-crm' %}">Gym CRM</a></li>
+            <li class="breadcrumb-item active" aria-current="page">{{ lead.lead_number }}</li>
+        </ol></nav>
+        <div class="d-flex align-items-center gap-3 flex-wrap"><h1>{{ lead.gym_name }}</h1>{% include "admin/crm/_status_pill.html" %}</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        {% if not lead.gym and lead.status != 'WON' and lead.status != 'LOST' %}
+        <a href="{% url 'gym-crm-start-trial' lead.pk %}" class="btn btn-soft"><i class="bi bi-hourglass-split me-1"></i> Start trial</a>
+        {% endif %}
+        {% if lead.status != 'WON' and lead.status != 'LOST' %}
+        <a href="{% url 'gym-crm-convert' lead.pk %}" class="btn btn-brand"><i class="bi bi-trophy me-1"></i> Convert</a>
+        {% endif %}
+        <a href="{% url 'gym-crm-lead-edit' lead.pk %}" class="btn btn-soft"><i class="bi bi-pencil me-1"></i> Edit</a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-4">
+        <section class="panel mb-3">
+            <div class="panel-head"><h2>Lead</h2></div>
+            <div class="panel-body"><dl class="facts">
+                <dt>Contact</dt><dd>{{ lead.contact_person }}<br>{{ lead.phone }}{% if lead.email %}<br>{{ lead.email }}{% endif %}</dd>
+                {% if lead.address %}<dt>Address</dt><dd>{{ lead.address }}</dd>{% endif %}
+                <dt>Next follow-up</dt><dd>{% include "admin/crm/_followup_due.html" %}</dd>
+                <dt>Priority / source</dt><dd>{{ lead.get_priority_display }} · {{ lead.source }}</dd>
+                {% if lead.estimated_value %}<dt>Estimated value</dt><dd>₹{{ lead.estimated_value }}</dd>{% endif %}
+                {% if lead.assigned_to_name %}<dt>Assigned to</dt><dd>{{ lead.assigned_to_name }}</dd>{% endif %}
+                {% if lead.notes %}<dt>Notes</dt><dd>{{ lead.notes|linebreaksbr }}</dd>{% endif %}
+                {% if lead.status == 'LOST' and lead.lost_reason %}<dt>Lost reason</dt><dd>{{ lead.lost_reason }}</dd>{% endif %}
+            </dl></div>
+        </section>
+        <section class="panel mb-3">
+            <div class="panel-head"><h2>Gym account</h2></div>
+            <div class="panel-body">
+                {% if lead.gym %}
+                <dl class="facts">
+                    <dt>Gym</dt><dd><a href="{% url 'gym-office-detail' lead.gym.pk %}">{{ lead.gym.name }}</a> (ID {{ lead.gym.pk }})</dd>
+                    <dt>Plan</dt><dd>{% include "admin/partials/plan_pill.html" with gym=lead.gym %}</dd>
+                    {% if lead.trial_started_at %}<dt>Trial started</dt><dd>{{ lead.trial_started_at|date:"d M Y" }}</dd>{% endif %}
+                    {% if lead.converted_at %}<dt>Converted</dt><dd>{{ lead.converted_at|date:"d M Y" }}</dd>{% endif %}
+                </dl>
+                {% else %}
+                <div class="note"><i class="bi bi-buildings"></i><div>No gym yet. <b>Start trial</b> creates one on a free trial; <b>Convert</b> creates one with a paid plan.</div></div>
+                {% endif %}
+            </div>
+        </section>
+        <section class="panel">
+            <div class="panel-head"><h2>ByteBoot Day sync</h2></div>
+            <div class="panel-body">
+                {% if not sync_configured %}<span class="pill neutral">Off</span> <a href="{% url 'gym-crm-sync-settings' %}" class="ms-2">Set up sync</a>
+                {% elif lead.needs_sync %}<span class="pill warning">Pending</span>
+                {% else %}<span class="pill success">Synced</span>{% endif %}
+                {% if lead.last_synced_at %}<div class="cell-sub mt-2">Last synced {{ lead.last_synced_at|date:"d M Y, h:i A" }}</div>{% endif %}
+                {% if lead.origin == 'BYTEBOOT' %}<div class="cell-sub mt-1">Created in ByteBoot Day</div>{% endif %}
+            </div>
+        </section>
+    </div>
+
+    <div class="col-12 col-lg-8">
+        {% if lead.status != 'WON' %}
+        <form method="post" class="panel form-wrap h-auto mb-3">
+            {% csrf_token %}
+            <div class="panel-head"><h2>Record follow-up</h2></div>
+            {% include "admin/partials/form_errors.html" %}
+            <div class="form-section">
+                <div class="row g-3">
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.method %}</div>
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.status %}</div>
+                    <div class="col-12">{% include "admin/partials/field.html" with field=form.summary %}</div>
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.outcome %}</div>
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.next_action %}</div>
+                    <div class="col-12 col-md-6">{% include "admin/partials/field.html" with field=form.next_followup_date help="Ignored when the stage is Lost." %}</div>
+                </div>
+            </div>
+            <div class="form-actions"><button type="submit" class="btn btn-brand">Save follow-up</button></div>
+        </form>
+        {% endif %}
+
+        <section class="panel h-auto">
+            <div class="panel-head"><h2>History ({{ followups|length }})</h2></div>
+            <div class="panel-body">
+                {% for f in followups %}
+                <div class="border-bottom pb-3 mb-3">
+                    <div class="d-flex justify-content-between flex-wrap gap-2">
+                        <span class="fw-bold">{% if f.method == 'SYSTEM' %}<i class="bi bi-gear me-1"></i>{% endif %}{{ f.get_method_display }}{% if f.staff_name %} · {{ f.staff_name }}{% endif %}</span>
+                        <span class="cell-sub">{{ f.interaction_time|date:"d M Y, h:i A" }}{% if f.origin == 'BYTEBOOT' %} · ByteBoot Day{% endif %}</span>
+                    </div>
+                    <div class="mt-1">{{ f.summary|linebreaksbr }}</div>
+                    {% if f.outcome or f.next_action %}<div class="cell-sub mt-1">{% if f.outcome %}Outcome: {{ f.outcome }}{% endif %}{% if f.outcome and f.next_action %} · {% endif %}{% if f.next_action %}Next: {{ f.next_action }}{% endif %}</div>{% endif %}
+                    {% if f.next_followup_date %}<div class="cell-sub">Follow up on {{ f.next_followup_date|date:"d M Y, h:i A" }}</div>{% endif %}
+                </div>
+                {% empty %}
+                <div class="empty"><i class="bi bi-chat-left-text"></i>No follow-ups yet.</div>
+                {% endfor %}
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}

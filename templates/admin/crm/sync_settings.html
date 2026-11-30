@@ -1,0 +1,75 @@
+{% extends 'admin/console_base.html' %}
+
+{% block title %}CRM sync settings{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <nav aria-label="breadcrumb"><ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'gym-crm' %}">Gym CRM</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Sync settings</li>
+        </ol></nav>
+        <h1>ByteBoot Day sync</h1>
+        <p>Connect this CRM to ByteBoot Day so leads, follow-ups, trials and conversions stay the same in both.</p>
+    </div>
+    <div>{% if configured %}<span class="pill success">On</span>{% else %}<span class="pill neutral">Off</span>{% endif %}</div>
+</div>
+
+<div class="row g-3">
+    <div class="col-12 col-xl-7">
+        <form method="post" class="panel form-wrap h-auto">
+            {% csrf_token %}
+            {% include "admin/partials/form_errors.html" %}
+            {% if from_env %}
+            <div class="form-section"><div class="note"><i class="bi bi-info-circle"></i><div>Sync is currently using the server environment variables. Saving here overrides them.</div></div></div>
+            {% endif %}
+            <div class="form-section">
+                <h2>Connection</h2>
+                <div class="row g-3">
+                    <div class="col-12">{% include "admin/partials/field.html" with field=form.byteboot_url help="The web address you open ByteBoot Day at, without /crm." %}</div>
+                    <div class="col-12">
+                        {% include "admin/partials/field.html" with field=form.token help="Use exactly the same token in ByteBoot Day: Settings › Company Settings › ProFit Gym CRM Integration." %}
+                        <button type="submit" name="generate_token" value="1" class="btn btn-soft btn-sm mt-2" formnovalidate><i class="bi bi-key me-1"></i> Generate new token</button>
+                    </div>
+                    <div class="col-12">{% include "admin/partials/switch.html" with field=form.enabled label="Sync turned on" %}</div>
+                </div>
+            </div>
+            <div class="form-actions">
+                <button type="submit" name="test" value="1" class="btn btn-soft"><i class="bi bi-plug me-1"></i> Save and test connection</button>
+                <button type="submit" class="btn btn-brand">Save</button>
+            </div>
+        </form>
+    </div>
+    <div class="col-12 col-xl-5">
+        <section class="panel mb-3">
+            <div class="panel-head"><h2>Sync leads</h2></div>
+            <div class="panel-body">
+                <p>{{ pending }} of {{ total }} lead{{ total|pluralize }} waiting to sync.</p>
+                <div class="d-flex flex-wrap gap-2">
+                    <form method="post" action="{% url 'gym-crm-sync-now' %}">{% csrf_token %}
+                        <input type="hidden" name="next" value="{% url 'gym-crm-sync-settings' %}">
+                        <button type="submit" class="btn btn-brand" {% if not configured %}disabled{% endif %}><i class="bi bi-arrow-repeat me-1"></i> Sync pending</button>
+                    </form>
+                    <form method="post" action="{% url 'gym-crm-sync-now' %}">{% csrf_token %}
+                        <input type="hidden" name="next" value="{% url 'gym-crm-sync-settings' %}">
+                        <input type="hidden" name="scope" value="all">
+                        <button type="submit" class="btn btn-soft" {% if not configured %}disabled{% endif %}>Resend all leads</button>
+                    </form>
+                </div>
+            </div>
+        </section>
+        <section class="panel">
+            <div class="panel-head"><h2>Set up ByteBoot Day</h2></div>
+            <div class="panel-body">
+                <ol class="mb-0 ps-3">
+                    <li class="mb-2">Generate a token here and save.</li>
+                    <li class="mb-2">In ByteBoot Day open <b>Settings › Company Settings</b> (<code>/settings/</code>) and scroll to <b>ProFit Gym CRM Integration</b>.</li>
+                    <li class="mb-2">Enter this ProFit address: <code>{{ request.scheme }}://{{ request.get_host }}</code></li>
+                    <li class="mb-2">Paste the same token and save. Do this in the company that should receive gym leads.</li>
+                    <li>Click <b>Save and test connection</b> on both sides.</li>
+                </ol>
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}

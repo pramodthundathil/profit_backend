@@ -1,0 +1,267 @@
+"""
+Two-way CRM sync with ByteBoot Day.
+
+Both apps keep their own copy of a lead, matched by ``sync_uid``. Each side
+pushes its changes to the other with a shared bearer token:
+
+    POST {BYTEBOOT_CRM_URL}/crm-sync/lead/       lead upsert
+    POST {BYTEBOOT_CRM_URL}/crm-sync/followup/   follow-up upsert
+
+Inbound updates are applied without pushing back, so changes never loop.
+A failed push leaves ``needs_sync=True``; ``manage.py crm_sync_push`` retries.
+
+Settings (environment):
+    BYTEBOOT_CRM_URL   e.g. https://day.byteboot.in   (no trailing slash)
+    CRM_SYNC_TOKEN     shared secret, the same value in both apps
+"""
+import json
+import logging
+import os
+import urllib.error
+import urllib.request
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from .models import (
+    ACTION_ONLY_STATUSES, METHOD_CHOICES, PRIORITY_CHOICES, STATUS_CHOICES,
+    GymLead, GymLeadFollowup,
+)
+
+logger = logging.getLogger(__name__)
+
+TIMEOUT_SECONDS = 6
+
+
+def _config():
+    from .models import CrmSyncConfig
+    try:
+        return CrmSyncConfig.load()
+    except Exception:  # table missing before migrate
+        return None
+
+
+def remote_url():
+    """Saved settings first (super admin > Gym CRM > Sync settings), then the environment."""
+    config = _config()
+    if config and config.pk and not config.enabled:
+        return ''
+    url = (config.byteboot_url if config else '') or os.environ.get('BYTEBOOT_CRM_URL', '')
+    return url.strip().rstrip('/')
+
+
+def sync_token():
+    config = _config()
+    return ((config.token if config else '') or os.environ.get('CRM_SYNC_TOKEN', '')).strip()
+
+
+def is_configured():
+    return bool(remote_url() and sync_token())
+
+
+def test_connection():
+    """Returns (ok, message) after calling ByteBoot Day's ping endpoint with the token."""
+    if not is_configured():
+        return False, 'Enter the ByteBoot Day address and token first.'
+    try:
+        _post('ping/', {})
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return False, 'ByteBoot Day rejected the token. Use the same token in both apps.'
+        if exc.code == 404:
+            return False, 'ByteBoot Day was reached, but its sync endpoint was not found. Check the address and that it is updated.'
+        return False, f'ByteBoot Day returned HTTP {exc.code}.'
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return False, f'Could not reach ByteBoot Day: {exc}'
+    return True, 'Connected to ByteBoot Day.'
+
+
+# ---------------------------------------------------------------- payloads
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def _dt(value):
+    if not value:
+        return None
+    parsed = parse_datetime(value) if isinstance(value, str) else value
+    if isinstance(parsed, datetime) and timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed)
+    return parsed
+
+
+def lead_payload(lead):
+    return {
+        'uid': str(lead.sync_uid),
+        'name': lead.gym_name,
+        'contact_person': lead.contact_person,
+        'phone': lead.phone,
+        'email': lead.email,
+        'address': lead.address,
+        'source': lead.source,
+        'priority': lead.priority,
+        'status': lead.status,
+        'estimated_value': str(lead.estimated_value),
+        'notes': lead.notes,
+        'lost_reason': lead.lost_reason,
+        'next_followup_date': _iso(lead.next_followup_date),
+        'last_followup_date': _iso(lead.last_followup_date),
+        'gym_id': lead.gym_id,
+        'trial_ends_at': _iso(lead.gym.trial_ends_at) if lead.gym and lead.status == 'TRIAL' else None,
+        'changed_at': _iso(lead.changed_at),
+    }
+
+
+def followup_payload(followup):
+    return {
+        'uid': str(followup.sync_uid),
+        'lead_uid': str(followup.lead.sync_uid),
+        'method': followup.method,
+        'summary': followup.summary,
+        'outcome': followup.outcome,
+        'next_action': followup.next_action,
+        'next_followup_date': _iso(followup.next_followup_date),
+        'interaction_time': _iso(followup.interaction_time),
+        'staff_name': followup.staff_name,
+    }
+
+
+# ---------------------------------------------------------------- inbound
+
+class SyncError(Exception):
+    pass
+
+
+def apply_lead_payload(data):
+    """Create or update a lead from ByteBoot Day. Returns the lead.
+
+    This side owns the gym link and the TRIAL/WON stages, so inbound data
+    cannot set those: they change only through start_trial / convert.
+    """
+    uid = data.get('uid')
+    if not uid:
+        raise SyncError('uid is required')
+
+    lead = GymLead.objects.filter(sync_uid=uid).first()
+    changed_at = _dt(data.get('changed_at')) or timezone.now()
+    if lead and changed_at < lead.changed_at:
+        return lead  # stale update; ours is newer
+
+    if not lead:
+        lead = GymLead(sync_uid=uid, origin='BYTEBOOT')
+
+    lead.gym_name = (data.get('name') or lead.gym_name or '').strip()[:255] or 'Unnamed gym'
+    lead.contact_person = (data.get('contact_person') or lead.contact_person or '').strip()[:255] or '-'
+    lead.phone = (data.get('phone') or lead.phone or '').strip()[:50]
+    lead.email = (data.get('email') or '').strip()
+    lead.address = data.get('address') or ''
+    lead.source = (data.get('source') or lead.source or 'Website')[:100]
+    if data.get('priority') in dict(PRIORITY_CHOICES):
+        lead.priority = data['priority']
+    try:
+        lead.estimated_value = Decimal(str(data.get('estimated_value') or '0'))
+    except InvalidOperation:
+        pass
+    lead.notes = data.get('notes') or ''
+    lead.lost_reason = data.get('lost_reason') or ''
+
+    status = data.get('status')
+    if (status in dict(STATUS_CHOICES) and status not in ACTION_ONLY_STATUSES
+            and lead.status != 'WON'):
+        lead.status = status
+
+    lead.next_followup_date = None if lead.status == 'LOST' else _dt(data.get('next_followup_date'))
+    if data.get('last_followup_date'):
+        lead.last_followup_date = _dt(data['last_followup_date'])
+
+    lead.changed_at = changed_at
+    lead.needs_sync = False
+    lead.last_synced_at = timezone.now()
+    lead.save()
+    return lead
+
+
+def apply_followup_payload(data):
+    uid = data.get('uid')
+    lead = GymLead.objects.filter(sync_uid=data.get('lead_uid')).first()
+    if not uid or not lead:
+        raise SyncError('unknown lead')
+    followup, _ = GymLeadFollowup.objects.update_or_create(
+        sync_uid=uid,
+        defaults={
+            'lead': lead,
+            'method': data.get('method') if data.get('method') in dict(METHOD_CHOICES) else 'PHONE',
+            'summary': data.get('summary') or '',
+            'outcome': (data.get('outcome') or '')[:255],
+            'next_action': (data.get('next_action') or '')[:255],
+            'next_followup_date': _dt(data.get('next_followup_date')),
+            'interaction_time': _dt(data.get('interaction_time')) or timezone.now(),
+            'staff_name': (data.get('staff_name') or '')[:255],
+            'origin': 'BYTEBOOT',
+            'needs_sync': False,
+        },
+    )
+    return followup
+
+
+# ---------------------------------------------------------------- outbound
+
+def _post(path, payload):
+    request = urllib.request.Request(
+        f"{remote_url()}/crm-sync/{path}",
+        data=json.dumps(payload).encode(),
+        headers={'Content-Type': 'application/json', 'Authorization': f"Bearer {sync_token()}"},
+        method='POST',
+    )
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        return json.loads(response.read() or b'{}')
+
+
+def mark_changed(lead):
+    """Record a local change so it wins over older remote data and gets pushed."""
+    lead.changed_at = timezone.now()
+    lead.needs_sync = True
+    lead.save(update_fields=['changed_at', 'needs_sync', 'updated_at'])
+
+
+def push_lead(lead):
+    """Push a lead and its unsynced follow-ups. Returns True when everything went through."""
+    if not is_configured():
+        return False
+    try:
+        _post('lead/', lead_payload(lead))
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        logger.warning('CRM sync: pushing lead %s failed: %s', lead.lead_number, exc)
+        return False
+    GymLead.objects.filter(pk=lead.pk, changed_at=lead.changed_at).update(
+        needs_sync=False, last_synced_at=timezone.now()
+    )
+    ok = True
+    for followup in lead.followups.filter(needs_sync=True).order_by('interaction_time'):
+        try:
+            _post('followup/', followup_payload(followup))
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning('CRM sync: pushing follow-up %s failed: %s', followup.sync_uid, exc)
+            ok = False
+            continue
+        GymLeadFollowup.objects.filter(pk=followup.pk).update(needs_sync=False)
+    return ok
+
+
+def push_pending(everything=False):
+    """Retry everything that has not reached ByteBoot Day yet (or resend all leads)."""
+    pushed = failed = 0
+    if everything:
+        GymLeadFollowup.objects.update(needs_sync=True)
+        leads = GymLead.objects.all()
+    else:
+        leads = GymLead.objects.filter(needs_sync=True) | GymLead.objects.filter(followups__needs_sync=True)
+    for lead in leads.distinct():
+        if push_lead(lead):
+            pushed += 1
+        else:
+            failed += 1
+    return pushed, failed

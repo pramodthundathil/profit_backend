@@ -63,6 +63,8 @@ urlpatterns = [
     
     # API v1
     path('auth/users/', include('home.urls')),
+    path('auth/users/dashboard/crm/', include('gym_crm.urls')),
+    path('crm-sync/', include('gym_crm.api_urls')),
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     # path('api/v1/applications/', include('applications.urls')),
     path('v1/finance/', include('finance.urls')),

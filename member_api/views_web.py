@@ -92,8 +92,10 @@ def member_app_bulk_enable(request):
 
 # --- Coaching: food log review and trainer instructions ---------------------
 
+import copy
 import json
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -104,6 +106,16 @@ from foodlog.models import FoodLog, FoodLogFeedback
 from training.models import InstructionComment, TrainerInstruction
 from .coaching import COACH_ROLES, coached_members, day_summary
 from .coaching_serializers import InstructionSerializer
+from . import coaching_insights as insights
+
+QUICK_REPLIES = (
+    ('great', 'Great choice, keep it up!'),
+    ('ok', 'Good, but add a protein source.'),
+    ('improve', 'Watch the portion size here.'),
+    ('improve', 'Add some vegetables to this meal.'),
+    ('ok', 'Please log the calories and macros too.'),
+    ('improve', 'Try to avoid fried food.'),
+)
 
 
 def _coach_member(request, pk):
@@ -122,45 +134,114 @@ def _first_error(detail):
     return str(detail)
 
 
+def _coaching_filters(params):
+    """Food log filters from a query dict, validated, as (pending, meal_type)."""
+    pending = params.get('pending') == '1'
+    meal = params.get('meal', '')
+    if meal not in dict(FoodLog.MEAL_TYPES):
+        meal = ''
+    return pending, meal
+
+
+def _food_url(pk, date='', pending=False, meal='', anchor=''):
+    query = {'tab': 'food'}
+    if date:
+        query['date'] = date
+    if pending:
+        query['pending'] = '1'
+    if meal:
+        query['meal'] = meal
+    return f"{reverse('member-coaching', args=[pk])}?{urlencode(query)}{anchor}"
+
+
 @login_required
 def member_coaching(request, pk):
     member = _coach_member(request, pk)
     features = MemberAppSettings.for_gym(request.user.gym)
-    tab = request.GET.get('tab') or ('food' if features.food_log_enabled else 'plans')
+    tabs = ['overview']
+    if features.food_log_enabled:
+        tabs.append('food')
+    if features.trainer_instructions_enabled:
+        tabs.append('plans')
+    tab = request.GET.get('tab')
+    if tab not in tabs:
+        tab = 'overview'
 
+    today = timezone.localdate()
     try:
-        end = timezone.datetime.fromisoformat(request.GET['date']).date()
+        end = min(timezone.datetime.fromisoformat(request.GET['date']).date(), today)
     except (KeyError, ValueError):
-        end = timezone.localdate()
+        end = today
     start = end - timedelta(days=6)
+    pending, meal = _coaching_filters(request.GET)
 
-    logs = (
-        FoodLog.objects.filter(member=member, log_date__range=(start, end))
-        .prefetch_related('photos', 'feedback__author')
-        .order_by('-log_date', 'meal_time', 'created_at')
-    )
-    days = []
-    for offset in range(7):
-        day = end - timedelta(days=offset)
-        days.append({'date': day, 'summary': day_summary(member, day), 'meals': [l for l in logs if l.log_date == day]})
-
-    instructions = (
+    instructions = list(
         TrainerInstruction.objects.filter(member=member)
         .select_related('author').prefetch_related('comments__author')
     )
+    waiting = insights.awaiting_reply([i for i in instructions if i.is_active])
+    waiting_ids = {i.pk for i in waiting}
+    for ins in instructions:
+        ins.awaiting_reply = ins.pk in waiting_ids
+        if ins.kind == TrainerInstruction.WORKOUT and ins.is_active:
+            ins.adherence = insights.instruction_adherence(ins, today)
+            plan = copy.deepcopy(ins.plan)
+            for day in plan.get('days', []):
+                for exercise in day.get('exercises', []):
+                    exercise['done_count'] = ins.adherence['counts'].get(exercise.get('id'), 0)
+            ins.plan_view = plan
+        else:
+            ins.plan_view = ins.plan
+
     context = {
         'title': f'Coaching: {member.full_name}',
         'member': member,
         'features': features,
         'tab': tab,
-        'days': days,
         'end': end,
+        'today': today,
         'prev_date': (end - timedelta(days=7)).isoformat(),
-        'next_date': (end + timedelta(days=7)).isoformat() if end < timezone.localdate() else None,
+        'next_date': min(end + timedelta(days=7), today).isoformat() if end < today else None,
         'active_instructions': [i for i in instructions if i.is_active],
         'past_instructions': [i for i in instructions if not i.is_active],
+        'awaiting_reply': waiting,
         'ratings': FoodLogFeedback.RATINGS,
+        'meal_types': FoodLog.MEAL_TYPES,
+        'pending': pending,
+        'meal': meal,
+        'quick_replies': QUICK_REPLIES,
+        'overview': insights.overview(member, end, instructions, today),
     }
+
+    if tab == 'food':
+        logs = FoodLog.objects.filter(member=member, log_date__range=(start, end))
+        if pending:
+            logs = logs.filter(feedback__isnull=True)
+        if meal:
+            logs = logs.filter(meal_type=meal)
+        logs = list(logs.prefetch_related('photos', 'feedback__author').order_by('-log_date', 'meal_time', 'created_at'))
+        targets = context['overview']['targets'] or {}
+        totals = {d['date']: d for d in insights.daily_nutrition(member, start, end)}
+        days = []
+        for offset in range(7):
+            day = end - timedelta(days=offset)
+            day_totals = totals[day]
+            macros = []
+            for key, label, unit in (('calories', 'Calories', 'kcal'), ('protein_g', 'Protein', 'g'),
+                                     ('carbs_g', 'Carbs', 'g'), ('fat_g', 'Fat', 'g')):
+                target = targets.get(key)
+                pct = round(day_totals[key] / float(target) * 100) if target else None
+                macros.append({'label': label, 'unit': unit, 'value': day_totals[key], 'target': target,
+                               'pct': pct, 'bar': min(pct or 0, 100)})
+            days.append({
+                'date': day,
+                'totals': day_totals,
+                'macros': macros,
+                'meals': [l for l in logs if l.log_date == day],
+            })
+        context['days'] = days
+        context['filter_qs'] = urlencode({k: v for k, v in (('pending', '1' if pending else ''), ('meal', meal)) if v})
+
     return render(request, 'user/coaching/member_coaching.html', context)
 
 
@@ -181,7 +262,12 @@ def coaching_feedback(request, pk, log_id):
     else:
         FoodLogFeedback.objects.create(food_log=log, author=request.user, rating=rating, comment=comment[:2000])
         messages.success(request, "Feedback sent.")
-    return redirect(f"{reverse('member-coaching', args=[pk])}?tab=food&date={request.POST.get('date', '')}#meal-{log.pk}")
+    pending, meal = _coaching_filters(request.POST)
+    try:
+        date = timezone.datetime.fromisoformat(request.POST.get('date', '')).date().isoformat()
+    except ValueError:
+        date = ''
+    return redirect(_food_url(pk, date, pending, meal, f'#meal-{log.pk}'))
 
 
 @login_required

@@ -23,8 +23,10 @@
     <nav class="rail-nav">
         <div class="rail-label rail-text">Manage</div>
         <a class="rail-link {% if current == 'admin-dashboard' %}active{% endif %}" {% if current == 'admin-dashboard' %}aria-current="page"{% endif %} href="{% url 'admin-dashboard' %}" title="Dashboard"><i class="bi bi-grid-1x2"></i><span class="rail-text">Dashboard</span></a>
-        <a class="rail-link {% if current != 'admin-dashboard' and current != 'add-gym-office' and current != 'notification-list' %}active{% endif %}" href="{% url 'gym-office-list' %}" title="Gyms"><i class="bi bi-buildings"></i><span class="rail-text">Gyms</span></a>
+        <a class="rail-link {% if current != 'admin-dashboard' and current != 'add-gym-office' and current != 'notification-list' and 'gym-crm' not in current %}active{% endif %}" href="{% url 'gym-office-list' %}" title="Gyms"><i class="bi bi-buildings"></i><span class="rail-text">Gyms</span></a>
         <a class="rail-link {% if current == 'add-gym-office' %}active{% endif %}" href="{% url 'add-gym-office' %}" title="Add gym"><i class="bi bi-plus-square"></i><span class="rail-text">Add gym</span></a>
+        <div class="rail-label rail-text">Sales</div>
+        <a class="rail-link {% if 'gym-crm' in current %}active{% endif %}" {% if 'gym-crm' in current %}aria-current="page"{% endif %} href="{% url 'gym-crm' %}" title="Gym CRM"><i class="bi bi-funnel"></i><span class="rail-text">Gym CRM</span></a>
         <div class="rail-label rail-text">Alerts</div>
         <a class="rail-link {% if current == 'notification-list' and request.GET.type != 'recharge' and request.GET.type != 'expiry' %}active{% endif %}" href="{% url 'notification-list' %}" title="All alerts"><i class="bi bi-bell"></i><span class="rail-text">All alerts</span>{% if platform_alerts.attention_count %}<span class="count">{{ platform_alerts.attention_count }}</span>{% endif %}</a>
         <a class="rail-link {% if current == 'notification-list' and request.GET.type == 'expiry' %}active{% endif %}" href="{% url 'notification-list' %}?type=expiry" title="Expiry"><i class="bi bi-calendar-x"></i><span class="rail-text">Expiry</span></a>

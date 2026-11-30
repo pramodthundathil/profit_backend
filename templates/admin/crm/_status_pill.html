@@ -1,0 +1,4 @@
+{% if lead.status == 'WON' %}<span class="pill success">Converted</span>
+{% elif lead.status == 'TRIAL' %}<span class="pill warning">On trial</span>
+{% elif lead.status == 'LOST' %}<span class="pill danger">Lost</span>
+{% else %}<span class="pill neutral">{{ lead.get_status_display }}</span>{% endif %}

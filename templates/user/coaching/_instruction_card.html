@@ -1,9 +1,11 @@
-<div class="card border-0 shadow-sm mb-3 {% if not ins.is_active %}opacity-75{% endif %}" id="instruction-{{ ins.pk }}">
+<div class="card border-0 shadow-sm mb-3 {% if not ins.is_active %}opacity-75{% endif %}{% if ins.awaiting_reply %} border-start border-4 border-warning{% endif %}" id="instruction-{{ ins.pk }}">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start gap-2">
             <div>
                 <span class="badge bg-light text-dark border me-1">{{ ins.get_kind_display }}</span>
                 {% if not ins.is_active %}<span class="badge bg-secondary">Inactive</span>{% endif %}
+                {% if ins.awaiting_reply %}<span class="badge bg-warning-subtle text-warning-emphasis"><i class="bi bi-chat-dots me-1"></i>Awaiting your reply</span>{% endif %}
+                {% if ins.end_date and ins.is_active and ins.end_date < today %}<span class="badge bg-danger-subtle text-danger-emphasis">Ended {{ ins.end_date|timesince }} ago</span>{% endif %}
                 <h6 class="fw-bold mt-2 mb-0">{{ ins.title }}</h6>
                 <div class="small text-muted">
                     {% firstof ins.author.username ins.author.email "Former staff" %} · from {{ ins.start_date|date:"j M Y" }}{% if ins.end_date %} to {{ ins.end_date|date:"j M Y" }}{% endif %}
@@ -29,15 +31,23 @@
         {% if ins.body %}<p class="mt-2 mb-2">{{ ins.body|linebreaksbr }}</p>{% endif %}
 
         {% if ins.kind == 'workout' %}
+        {% if ins.adherence %}
+        <div class="d-flex align-items-center gap-3 flex-wrap mt-2 mb-1">
+            <div class="strip flex-grow-1">
+                {% for s in ins.adherence.strip %}<div class="strip-cell lvl-{{ s.level }}{% if s.before_start %} before-start{% endif %}" data-bs-toggle="tooltip" title="{{ s.date|date:'D j M' }}: {% if s.before_start %}before the plan started{% else %}{{ s.label }}{% endif %}"></div>{% endfor %}
+            </div>
+            <div class="small text-muted text-nowrap"><strong class="text-body">{{ ins.adherence.sessions }}</strong> session{{ ins.adherence.sessions|pluralize }} in 14 days</div>
+        </div>
+        {% endif %}
         <div class="row g-2 mt-1">
-            {% for day in ins.plan.days %}
+            {% for day in ins.plan_view.days %}
             <div class="col-md-6">
                 <div class="border rounded-3 p-2 h-100">
                     <div class="fw-semibold small mb-1">{{ day.name }}</div>
                     <table class="table table-sm mb-0 small">
                         {% for ex in day.exercises %}
                         <tr class="exercise-row">
-                            <td>{{ ex.name }}{% if ex.notes %}<div class="text-muted">{{ ex.notes }}</div>{% endif %}</td>
+                            <td>{{ ex.name }}{% if ins.adherence %} <span class="badge rounded-pill {% if ex.done_count %}bg-success-subtle text-success-emphasis{% else %}bg-light text-muted border{% endif %}" title="Ticked off {{ ex.done_count }} time{{ ex.done_count|pluralize }} in 14 days">{{ ex.done_count }}×</span>{% endif %}{% if ex.notes %}<div class="text-muted">{{ ex.notes }}</div>{% endif %}</td>
                             <td class="text-end text-nowrap text-muted">{% if ex.sets %}{{ ex.sets }} × {% endif %}{{ ex.reps|default:"" }}{% if ex.rest %} · {{ ex.rest }}{% endif %}</td>
                         </tr>
                         {% endfor %}
@@ -64,7 +74,7 @@
 
         <div class="mt-3 pt-2 border-top">
             {% for c in ins.comments.all %}
-            <div class="small mb-1">
+            <div class="small mb-2 {% if c.author.role == 'member' %}ps-2 border-start border-2 border-warning{% endif %}">
                 <strong>{% if c.author.role == 'member' %}{{ member.first_name }}{% else %}{% firstof c.author.username c.author.email "Former staff" %}{% endif %}</strong>
                 <span class="text-muted">{{ c.created_at|timesince }} ago</span>
                 <div>{{ c.body|linebreaksbr }}</div>
