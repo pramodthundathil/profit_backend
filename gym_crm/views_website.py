@@ -22,6 +22,14 @@ TABS = (
     ('closed', 'Closed', Q(status='CLOSED')),
     ('all', 'All', Q()),
 )
+PER_PAGE = (10, 25, 50, 100)
+
+
+def _back(request, fallback='web-enquiries'):
+    """Redirect to the list page the admin came from (same host only), else the inbox."""
+    back = request.POST.get('next', '')
+    safe = url_has_allowed_host_and_scheme(back, allowed_hosts={request.get_host()}, require_https=request.is_secure())
+    return redirect(back if back and safe else fallback)
 
 
 def _sync_message(request, lead, created):
@@ -46,7 +54,12 @@ def enquiry_list(request):
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(gym_name__icontains=q) | Q(phone__icontains=q) | Q(city__icontains=q))
     counts = qs.aggregate(**{key: Count('id', filter=cond) for key, _, cond in TABS})
-    page = Paginator(qs.filter(dict((t[0], t[2]) for t in TABS)[tab]), 25).get_page(request.GET.get('page'))
+    try:
+        per_page = int(request.GET.get('per_page', 25))
+    except (TypeError, ValueError):
+        per_page = 25
+    per_page = per_page if per_page in PER_PAGE else 25
+    page = Paginator(qs.filter(dict((t[0], t[2]) for t in TABS)[tab]), per_page).get_page(request.GET.get('page'))
 
     return render(request, 'admin/crm/website_enquiries.html', {
         'page': page,
@@ -54,6 +67,9 @@ def enquiry_list(request):
         'tab': tab,
         'tabs': [(key, label, counts[key]) for key, label, _ in TABS],
         'q': q,
+        'per_page': per_page,
+        'per_page_options': PER_PAGE,
+        'page_range': page.paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1),
         'sync_configured': sync.is_configured(),
         'today': timezone.localdate(),
     })
@@ -134,6 +150,30 @@ def enquiry_status(request, pk):
             enquiry.admin_notes = (enquiry.admin_notes + '\n' if enquiry.admin_notes else '') + f'{stamp}: {note}'
         enquiry.save(update_fields=['status', 'admin_notes', 'updated_at'])
         messages.success(request, f'{enquiry.gym_name}: {text}')
-    back = request.POST.get('next', '')
-    safe = url_has_allowed_host_and_scheme(back, allowed_hosts={request.get_host()}, require_https=request.is_secure())
-    return redirect(back if back and safe else 'web-enquiries')
+    return _back(request)
+
+
+@login_required
+@admin_only
+@require_POST
+def enquiry_delete(request, pk):
+    """Permanently delete one enquiry. A lead it was converted into is kept."""
+    enquiry = get_object_or_404(WebsiteEnquiry, pk=pk)
+    name = enquiry.gym_name
+    enquiry.delete()
+    messages.success(request, f'{name}: enquiry deleted permanently.')
+    return _back(request)
+
+
+@login_required
+@admin_only
+@require_POST
+def enquiry_bulk_delete(request):
+    """Permanently delete the ticked enquiries. Leads they were converted into are kept."""
+    ids = [int(i) for i in request.POST.getlist('ids') if i.isdigit()]
+    if not ids:
+        messages.error(request, 'Select at least one enquiry to delete.')
+        return _back(request)
+    deleted, _ = WebsiteEnquiry.objects.filter(pk__in=ids).delete()
+    messages.success(request, f'{deleted} enquir{"y" if deleted == 1 else "ies"} deleted permanently.')
+    return _back(request)

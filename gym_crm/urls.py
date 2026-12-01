@@ -14,6 +14,8 @@ urlpatterns = [
     path('website-enquiries/<int:pk>/convert/', views_website.enquiry_convert, name='web-enquiry-convert'),
     path('website-enquiries/<int:pk>/attach/<int:lead_pk>/', views_website.enquiry_attach, name='web-enquiry-attach'),
     path('website-enquiries/<int:pk>/status/', views_website.enquiry_status, name='web-enquiry-status'),
+    path('website-enquiries/<int:pk>/delete/', views_website.enquiry_delete, name='web-enquiry-delete'),
+    path('website-enquiries/delete/', views_website.enquiry_bulk_delete, name='web-enquiry-bulk-delete'),
     path('sync-settings/', views.sync_settings, name='gym-crm-sync-settings'),
     path('sync-now/', views.sync_now, name='gym-crm-sync-now'),
 ]

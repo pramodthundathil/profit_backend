@@ -5,21 +5,26 @@
 
 {% block extra_css %}
 <style>
-    .enq-search { display: flex; gap: .75rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
-    .enq-search .crm-search { position: relative; flex: 1; max-width: 480px; }
-    .enq-search .crm-search i { position: absolute; left: .8rem; top: 50%; transform: translateY(-50%); color: var(--ink-2); }
-    .enq-search .crm-search input { padding-left: 2.2rem; }
+    .enq-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .9rem 1.25rem; border-bottom: 1px solid var(--line); }
+    .enq-toolbar .enq-search { position: relative; flex: 1; min-width: 220px; max-width: 420px; }
+    .enq-toolbar .enq-search i { position: absolute; left: .75rem; top: 50%; transform: translateY(-50%); color: var(--ink-2); }
+    .enq-toolbar .enq-search input { padding-left: 2.1rem; }
+    .enq-bulk { display: none; align-items: center; gap: .75rem; padding: .6rem 1.25rem; background: var(--neutral-bg); border-bottom: 1px solid var(--line); font-weight: 700; }
+    .enq-bulk.show { display: flex; }
     .enq-table td { vertical-align: middle; }
-    .enq-gym { font-weight: 800; color: var(--ink); }
-    .enq-contact { display: inline-flex; gap: .35rem; margin-top: .3rem; }
-    .enq-contact a { display: inline-flex; align-items: center; gap: .25rem; font-size: .78rem; font-weight: 700; text-decoration: none; padding: .15rem .55rem; border-radius: 99px; background: var(--neutral-bg); color: var(--ink); }
-    .enq-contact a.wa { background: #e7f7ee; color: #128c4a; }
-    .enq-repeat { display: inline-block; margin-left: .35rem; font-size: .72rem; font-weight: 800; color: var(--warn); background: var(--warn-bg); border-radius: 99px; padding: .05rem .45rem; }
-    .enq-notes { white-space: pre-line; font-size: .78rem; color: var(--ink-2); max-width: 340px; margin-top: .25rem; }
-    .enq-actions { display: inline-flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
-    .enq-actions form { display: inline; }
+    .enq-table .col-check { width: 2.5rem; }
+    .enq-gym { font-weight: 700; color: var(--ink); }
+    .enq-sub { color: var(--ink-2); font-size: .85rem; }
+    .enq-sub a { color: var(--ink-2); text-decoration: none; }
+    .enq-sub a:hover { color: var(--orange); }
+    .enq-notes { white-space: pre-line; font-size: .8rem; color: var(--ink-2); max-width: 360px; margin-top: .25rem; }
+    .enq-actions { display: inline-flex; gap: .35rem; justify-content: flex-end; align-items: center; }
     .enq-actions .btn { white-space: nowrap; }
-    @media (max-width: 575.98px) { .enq-actions { justify-content: flex-start; } }
+    .enq-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .9rem 1.25rem; border-top: 1px solid var(--line); }
+    .enq-foot .pagination { margin: 0; }
+    .enq-foot .page-link { color: var(--ink); border-color: var(--line); min-width: 2.2rem; text-align: center; }
+    .enq-foot .page-item.active .page-link { background: var(--orange); border-color: var(--orange); color: #fff; }
+    @media (max-width: 991.98px) { .enq-actions { justify-content: flex-start; width: 100%; } }
 </style>
 {% endblock %}
 
@@ -27,37 +32,48 @@
 <div class="page-head">
     <div>
         <h1>Website enquiries</h1>
-        <p>"Free demo" requests from the website. Call or WhatsApp them, then convert the real ones into a Gym CRM lead{% if sync_configured %}, which also sends them to ByteBoot Day{% endif %}.</p>
+        <p>Free demo requests from the website. Contact them, then convert the genuine ones into a CRM lead.</p>
     </div>
-    <a href="{% url 'gym-crm' %}" class="btn btn-soft"><i class="bi bi-funnel me-1"></i> Open Gym CRM</a>
+    <a href="{% url 'gym-crm' %}" class="btn btn-soft"><i class="bi bi-funnel me-1"></i> Gym CRM</a>
 </div>
 
 {% if not sync_configured %}
-<div class="note mb-3"><i class="bi bi-plug"></i><div>ByteBoot Day sync is off. Converted leads are saved in the Gym CRM and will sync once it is on in <a href="{% url 'admin-settings' %}?tab=integrations">Settings › Integrations</a>.</div></div>
+<div class="note mb-3"><i class="bi bi-plug"></i><div>ByteBoot Day sync is off. Converted leads stay in the Gym CRM and sync once it is turned on in <a href="{% url 'admin-settings' %}?tab=integrations">Settings › Integrations</a>.</div></div>
 {% endif %}
 
 <section class="panel h-auto">
     <ul class="nav seg">
         {% for key, label, count in tabs %}
-        <li class="nav-item"><a class="nav-link {% if tab == key %}active{% endif %}" {% if tab == key %}aria-current="page"{% endif %} href="{% qs tab=key %}">{{ label }} ({{ count }})</a></li>
+        <li class="nav-item"><a class="nav-link {% if tab == key %}active{% endif %}" {% if tab == key %}aria-current="page"{% endif %} href="{% qs tab=key %}">{{ label }} <span class="text-muted">{{ count }}</span></a></li>
         {% endfor %}
     </ul>
 
-    <form method="get" class="enq-search" role="search">
+    <form method="get" class="enq-toolbar" role="search">
         <input type="hidden" name="tab" value="{{ tab }}">
-        <div class="crm-search"><i class="bi bi-search" aria-hidden="true"></i>
+        <input type="hidden" name="per_page" value="{{ per_page }}">
+        <div class="enq-search"><i class="bi bi-search" aria-hidden="true"></i>
             <label class="visually-hidden" for="f-q">Search enquiries</label>
-            <input id="f-q" type="search" name="q" value="{{ q }}" class="form-control" placeholder="Name, gym, phone or city">
+            <input id="f-q" type="search" name="q" value="{{ q }}" class="form-control" placeholder="Search name, gym, phone or city">
         </div>
         <button class="btn btn-brand" type="submit">Search</button>
-        {% if q %}<a class="btn btn-soft" href="?tab={{ tab }}">Clear</a>{% endif %}
+        {% if q %}<a class="btn btn-soft" href="{% qs q=None %}">Clear</a>{% endif %}
     </form>
 
     {% if enquiries %}
+    {# Bulk delete: checkboxes in the table point at this form via form="bulk-form". #}
+    <form id="bulk-form" method="post" action="{% url 'web-enquiry-bulk-delete' %}" class="enq-bulk" data-bulk-bar>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <span><span data-bulk-count>0</span> selected</span>
+        <button type="submit" class="btn btn-soft danger btn-sm"><i class="bi bi-trash me-1"></i> Delete permanently</button>
+        <button type="button" class="btn btn-link btn-sm text-muted" data-bulk-clear>Clear selection</button>
+    </form>
+
     <div class="table-responsive"><table class="table table-hover table-stack enq-table mb-0">
         <thead><tr>
+            <th class="col-check"><input class="form-check-input" type="checkbox" data-check-all aria-label="Select all on this page"></th>
             <th>Gym &amp; contact</th>
-            <th>City / language</th>
+            <th>City</th>
             <th>Received</th>
             <th>Status</th>
             <th class="text-end"><span class="visually-hidden">Actions</span></th>
@@ -65,50 +81,50 @@
         <tbody>
         {% for e in enquiries %}
             <tr>
+                <td class="col-check" data-label=""><input class="form-check-input" type="checkbox" name="ids" value="{{ e.pk }}" form="bulk-form" data-row-check aria-label="Select {{ e.gym_name }}"></td>
                 <td>
-                    <div class="enq-gym">{{ e.gym_name }}{% if e.request_count > 1 %}<span class="enq-repeat" title="Asked {{ e.request_count }} times">×{{ e.request_count }}</span>{% endif %}</div>
-                    <div>{{ e.name }} · <span class="cell-sub">{{ e.phone }}</span></div>
-                    <div class="enq-contact">
-                        <a href="tel:{{ e.phone }}" aria-label="Call {{ e.name }}"><i class="bi bi-telephone"></i> Call</a>
-                        <a class="wa" href="https://wa.me/{{ e.whatsapp_number }}" target="_blank" rel="noopener" aria-label="WhatsApp {{ e.name }}"><i class="bi bi-whatsapp"></i> WhatsApp</a>
+                    <div class="enq-gym">{{ e.gym_name }}{% if e.request_count > 1 %} <span class="enq-sub" title="Asked {{ e.request_count }} times">· asked {{ e.request_count }}×</span>{% endif %}</div>
+                    <div class="enq-sub">
+                        {{ e.name }} ·
+                        <a href="tel:{{ e.phone }}" title="Call"><i class="bi bi-telephone"></i> {{ e.phone }}</a> ·
+                        <a href="https://wa.me/{{ e.whatsapp_number }}" target="_blank" rel="noopener" title="WhatsApp"><i class="bi bi-whatsapp"></i> WhatsApp</a>
                     </div>
                     {% if e.admin_notes %}<div class="enq-notes">{{ e.admin_notes }}</div>{% endif %}
                 </td>
-                <td data-label="City / language"><div><div>{{ e.city|default:"-" }}</div><div class="cell-sub">{{ e.language_name|default:"" }}</div></div></td>
+                <td data-label="City"><div><div>{{ e.city|default:"-" }}</div>{% if e.language_name %}<div class="enq-sub">{{ e.language_name }}</div>{% endif %}</div></td>
                 <td data-label="Received"><div>
-                    <div class="text-nowrap">{{ e.last_requested_at|date:"d M Y, H:i" }}</div>
-                    <div class="cell-sub">{{ e.last_requested_at|timesince }} ago</div>
+                    <div class="text-nowrap">{{ e.last_requested_at|date:"d M Y" }}</div>
+                    <div class="enq-sub">{{ e.last_requested_at|timesince }} ago</div>
                 </div></td>
-                <td data-label="Status">
+                <td data-label="Status"><div>
                     {% if e.status == 'NEW' %}<span class="pill warning">New</span>
                     {% elif e.status == 'CONTACTED' %}<span class="pill neutral">Contacted</span>
                     {% elif e.status == 'CONVERTED' %}<span class="pill success">Converted</span>
-                        {% if e.lead %}<div class="cell-sub mt-1"><a href="{% url 'gym-crm-lead-detail' e.lead.pk %}">{{ e.lead.lead_number }}</a></div>{% endif %}
+                        {% if e.lead %}<div class="enq-sub mt-1"><a href="{% url 'gym-crm-lead-detail' e.lead.pk %}">{{ e.lead.lead_number }}</a></div>{% endif %}
                     {% else %}<span class="pill danger">Closed</span>{% endif %}
-                </td>
+                </div></td>
                 <td class="text-end">
                     <div class="enq-actions">
-                    {% if e.is_open %}
-                        <a class="btn btn-brand btn-sm" href="{% url 'web-enquiry-convert' e.pk %}">Convert to lead</a>
-                        {% if e.status == 'NEW' %}
-                        <form method="post" action="{% url 'web-enquiry-status' e.pk %}">{% csrf_token %}
-                            <input type="hidden" name="action" value="contacted"><input type="hidden" name="next" value="{{ request.get_full_path }}">
-                            <button class="btn btn-soft btn-sm" type="submit">Mark contacted</button>
-                        </form>
+                        {% if e.is_open %}
+                            <a class="btn btn-brand btn-sm" href="{% url 'web-enquiry-convert' e.pk %}">Convert</a>
+                        {% elif e.status == 'CLOSED' %}
+                            <button type="button" class="btn btn-soft btn-sm" data-row-action="{% url 'web-enquiry-status' e.pk %}" data-action="reopen">Reopen</button>
+                        {% elif e.lead %}
+                            <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-lead-detail' e.lead.pk %}">Open lead</a>
                         {% endif %}
-                        <form method="post" action="{% url 'web-enquiry-status' e.pk %}" data-close-form>{% csrf_token %}
-                            <input type="hidden" name="action" value="close"><input type="hidden" name="note" value="">
-                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                            <button class="btn btn-soft btn-sm" type="submit" title="Not interested, spam or duplicate">Close</button>
-                        </form>
-                    {% elif e.status == 'CLOSED' %}
-                        <form method="post" action="{% url 'web-enquiry-status' e.pk %}">{% csrf_token %}
-                            <input type="hidden" name="action" value="reopen"><input type="hidden" name="next" value="{{ request.get_full_path }}">
-                            <button class="btn btn-soft btn-sm" type="submit">Reopen</button>
-                        </form>
-                    {% elif e.lead %}
-                        <a class="btn btn-soft btn-sm" href="{% url 'gym-crm-lead-detail' e.lead.pk %}">Open lead <i class="bi bi-chevron-right"></i></a>
-                    {% endif %}
+                        <div class="dropdown">
+                            <button class="btn btn-soft btn-sm" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="More actions for {{ e.gym_name }}"><i class="bi bi-three-dots"></i></button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                {% if e.status == 'NEW' %}
+                                <li><button type="button" class="dropdown-item" data-row-action="{% url 'web-enquiry-status' e.pk %}" data-action="contacted"><i class="bi bi-check2 me-2"></i>Mark contacted</button></li>
+                                {% endif %}
+                                {% if e.is_open %}
+                                <li><button type="button" class="dropdown-item" data-row-action="{% url 'web-enquiry-status' e.pk %}" data-action="close" data-ask-reason><i class="bi bi-x-circle me-2"></i>Close</button></li>
+                                <li><hr class="dropdown-divider"></li>
+                                {% endif %}
+                                <li><button type="button" class="dropdown-item text-danger" data-row-action="{% url 'web-enquiry-delete' e.pk %}" data-confirm-delete="{{ e.gym_name }}"><i class="bi bi-trash me-2"></i>Delete permanently</button></li>
+                            </ul>
+                        </div>
                     </div>
                 </td>
             </tr>
@@ -116,34 +132,112 @@
         </tbody>
     </table></div>
 
-    {% if page.has_other_pages %}
-    <div class="crm-foot d-flex justify-content-end p-3 border-top">
-        <ul class="pagination pagination-sm mb-0">
-            {% if page.has_previous %}<li class="page-item"><a class="page-link" href="{% qs page=page.previous_page_number %}" aria-label="Previous page"><i class="bi bi-chevron-left"></i></a></li>{% endif %}
-            <li class="page-item disabled"><span class="page-link">Page {{ page.number }} of {{ page.paginator.num_pages }}</span></li>
-            {% if page.has_next %}<li class="page-item"><a class="page-link" href="{% qs page=page.next_page_number %}" aria-label="Next page"><i class="bi bi-chevron-right"></i></a></li>{% endif %}
-        </ul>
+    <div class="enq-foot">
+        <div class="enq-sub">Showing {{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</div>
+        <form method="get" class="d-flex align-items-center gap-2">
+            {% for key, values in request.GET.lists %}{% if key != 'per_page' and key != 'page' %}{% for v in values %}<input type="hidden" name="{{ key }}" value="{{ v }}">{% endfor %}{% endif %}{% endfor %}
+            <label for="f-per-page" class="enq-sub text-nowrap">Rows per page</label>
+            <select id="f-per-page" name="per_page" class="form-select form-select-sm" style="width:auto" data-autosubmit>
+                {% for n in per_page_options %}<option value="{{ n }}" {% if per_page == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+            </select>
+        </form>
+        {% if page.has_other_pages %}
+        <nav aria-label="Enquiry pages">
+            <ul class="pagination pagination-sm">
+                <li class="page-item {% if not page.has_previous %}disabled{% endif %}">
+                    {% if page.has_previous %}<a class="page-link" href="{% qs page=page.previous_page_number %}" aria-label="Previous page"><i class="bi bi-chevron-left"></i></a>{% else %}<span class="page-link"><i class="bi bi-chevron-left"></i></span>{% endif %}
+                </li>
+                {% for n in page_range %}
+                    {% if n == page.paginator.ELLIPSIS %}<li class="page-item disabled"><span class="page-link">…</span></li>
+                    {% elif n == page.number %}<li class="page-item active" aria-current="page"><span class="page-link">{{ n }}</span></li>
+                    {% else %}<li class="page-item"><a class="page-link" href="{% qs page=n %}">{{ n }}</a></li>{% endif %}
+                {% endfor %}
+                <li class="page-item {% if not page.has_next %}disabled{% endif %}">
+                    {% if page.has_next %}<a class="page-link" href="{% qs page=page.next_page_number %}" aria-label="Next page"><i class="bi bi-chevron-right"></i></a>{% else %}<span class="page-link"><i class="bi bi-chevron-right"></i></span>{% endif %}
+                </li>
+            </ul>
+        </nav>
+        {% endif %}
     </div>
-    {% endif %}
     {% else %}
     <div class="empty"><i class="bi bi-globe2"></i>
-        {% if q %}No enquiries match "{{ q }}". <a href="?tab={{ tab }}">Clear search</a>
-        {% elif tab == 'new' %}No new website enquiries. New "Free demo" requests from the website appear here.
+        {% if q %}No enquiries match "{{ q }}". <a href="{% qs q=None %}">Clear search</a>
+        {% elif tab == 'new' %}No new enquiries. New free demo requests from the website will show up here.
         {% else %}Nothing here yet.{% endif %}
     </div>
     {% endif %}
 </section>
+
+{# One shared form for row actions (status changes and single delete), filled in by the script below. #}
+<form id="row-action-form" method="post" class="d-none">
+    {% csrf_token %}
+    <input type="hidden" name="action">
+    <input type="hidden" name="note">
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+</form>
 {% endblock %}
 
 {% block extra_js %}
 <script>
 (() => {
-    // Closing asks for an optional reason, kept in the enquiry notes.
-    document.querySelectorAll('[data-close-form]').forEach(form => form.addEventListener('submit', e => {
-        const reason = window.prompt('Close this enquiry? Add a reason (optional): not interested, spam, duplicate…', '');
-        if (reason === null) { e.preventDefault(); return; }
-        form.querySelector('input[name="note"]').value = reason;
+    const confirmDelete = (text) => Swal.fire({
+        title: 'Delete permanently?',
+        text,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Delete',
+        confirmButtonColor: '#dc3545',
+        reverseButtons: true,
+        focusCancel: true,
+    }).then(r => r.isConfirmed);
+
+    // Row actions
+    const rowForm = document.getElementById('row-action-form');
+    document.querySelectorAll('[data-row-action]').forEach(btn => btn.addEventListener('click', async () => {
+        rowForm.action = btn.dataset.rowAction;
+        rowForm.elements.action.value = btn.dataset.action || '';
+        rowForm.elements.note.value = '';
+        if ('confirmDelete' in btn.dataset) {
+            if (!await confirmDelete(`"${btn.dataset.confirmDelete}" will be removed for good. This cannot be undone.`)) return;
+        }
+        if ('askReason' in btn.dataset) {
+            const r = await Swal.fire({
+                title: 'Close this enquiry?',
+                input: 'text',
+                inputLabel: 'Reason (optional)',
+                inputPlaceholder: 'Not interested, spam, duplicate…',
+                showCancelButton: true,
+                confirmButtonText: 'Close enquiry',
+                reverseButtons: true,
+            });
+            if (!r.isConfirmed) return;
+            rowForm.elements.note.value = r.value || '';
+        }
+        rowForm.submit();
     }));
+
+    // Bulk selection
+    const bar = document.querySelector('[data-bulk-bar]');
+    const all = document.querySelector('[data-check-all]');
+    const rows = [...document.querySelectorAll('[data-row-check]')];
+    const refresh = () => {
+        const n = rows.filter(c => c.checked).length;
+        if (!bar) return;
+        bar.classList.toggle('show', n > 0);
+        bar.querySelector('[data-bulk-count]').textContent = n;
+        all.checked = n > 0 && n === rows.length;
+        all.indeterminate = n > 0 && n < rows.length;
+    };
+    all?.addEventListener('change', () => { rows.forEach(c => c.checked = all.checked); refresh(); });
+    rows.forEach(c => c.addEventListener('change', refresh));
+    bar?.querySelector('[data-bulk-clear]').addEventListener('click', () => { rows.forEach(c => c.checked = false); refresh(); });
+    bar?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const n = rows.filter(c => c.checked).length;
+        if (await confirmDelete(`${n} enquir${n === 1 ? 'y' : 'ies'} will be removed for good. This cannot be undone.`)) bar.submit();
+    });
+
+    document.querySelectorAll('[data-autosubmit]').forEach(el => el.addEventListener('change', () => el.form.submit()));
 })();
 </script>
 {% endblock %}

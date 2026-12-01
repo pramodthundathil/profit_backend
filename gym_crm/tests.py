@@ -548,7 +548,7 @@ class WebsiteEnquiryAdminTests(TestCase):
         response = self.client.get(reverse('web-enquiries'))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Power House')
-        self.assertContains(response, 'Convert to lead')
+        self.assertContains(response, reverse('web-enquiry-convert', args=[self.enquiry.pk]))
         self.assertEqual(response.context['new_website_enquiries'], 1)
 
     def test_non_admin_is_redirected(self):
@@ -616,6 +616,37 @@ class WebsiteEnquiryAdminTests(TestCase):
         self.client.post(url, {'action': 'reopen'})
         self.enquiry.refresh_from_db()
         self.assertEqual(self.enquiry.status, 'NEW')
+
+    def test_delete_is_permanent_and_keeps_converted_lead(self):
+        lead = make_lead(phone='9876543210')
+        self.enquiry.lead, self.enquiry.status = lead, 'CONVERTED'
+        self.enquiry.save()
+        response = self.client.post(reverse('web-enquiry-delete', args=[self.enquiry.pk]), {'next': '/x/?tab=all'})
+        self.assertRedirects(response, '/x/?tab=all', fetch_redirect_response=False)
+        self.assertFalse(WebsiteEnquiry.objects.exists())
+        self.assertTrue(GymLead.objects.filter(pk=lead.pk).exists())
+
+    def test_delete_requires_post_and_admin(self):
+        url = reverse('web-enquiry-delete', args=[self.enquiry.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.client.logout()
+        self.client.post(url)
+        self.assertTrue(WebsiteEnquiry.objects.exists())
+
+    def test_bulk_delete_only_selected(self):
+        other = WebsiteEnquiry.objects.create(name='B', gym_name='Iron', phone='9876500000')
+        keep = WebsiteEnquiry.objects.create(name='C', gym_name='Keep', phone='9876500001')
+        self.client.post(reverse('web-enquiry-bulk-delete'), {'ids': [self.enquiry.pk, other.pk, 'bad']})
+        self.assertEqual(list(WebsiteEnquiry.objects.all()), [keep])
+
+    def test_list_paginates_with_rows_per_page(self):
+        for i in range(12):
+            WebsiteEnquiry.objects.create(name=f'N{i}', gym_name=f'Gym {i}', phone=f'90000000{i:02d}')
+        page = self.client.get(reverse('web-enquiries'), {'per_page': 10}).context['page']
+        self.assertEqual((len(page.object_list), page.paginator.num_pages), (10, 2))
+        page = self.client.get(reverse('web-enquiries'), {'per_page': 999, 'page': 2}).context['page']
+        self.assertEqual(page.paginator.per_page, 25)  # unknown sizes fall back to 25
+        self.assertEqual(page.number, 1)
 
     def test_status_redirect_ignores_external_next(self):
         response = self.client.post(reverse('web-enquiry-status', args=[self.enquiry.pk]),
