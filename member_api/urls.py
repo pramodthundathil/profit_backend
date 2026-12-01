@@ -30,6 +30,7 @@ urlpatterns = [
     path('community/posts/', community.PostCreateView.as_view(), name='community-post-create'),
     path('community/posts/<int:pk>/', community.PostDetailView.as_view(), name='community-post'),
     path('community/posts/<int:pk>/like/', community.PostLikeView.as_view(), name='community-post-like'),
+    path('community/posts/<int:pk>/vote/', community.PostVoteView.as_view(), name='community-post-vote'),
     path('community/posts/<int:pk>/comments/', community.PostCommentView.as_view(), name='community-post-comments'),
     path('community/posts/<int:pk>/report/', community.PostReportView.as_view(), name='community-post-report'),
     path('community/comments/<int:pk>/', community.CommentDeleteView.as_view(), name='community-comment'),

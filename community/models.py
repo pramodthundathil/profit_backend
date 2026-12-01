@@ -57,7 +57,8 @@ class Post(models.Model):
     text = models.TextField(blank=True)
     status = models.CharField(max_length=10, choices=STATUSES, default=PUBLISHED)
     hidden_reason = models.CharField(max_length=200, blank=True)
-    like_count = models.PositiveIntegerField(default=0)
+    like_count = models.PositiveIntegerField(default=0)  # upvotes
+    downvote_count = models.PositiveIntegerField(default=0)
     comment_count = models.PositiveIntegerField(default=0)
     report_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -73,6 +74,10 @@ class Post(models.Model):
 
     def __str__(self):
         return f"Post {self.pk} by {self.author_id}"
+
+    @property
+    def score(self):
+        return self.like_count - self.downvote_count
 
 
 class PostMedia(models.Model):
@@ -91,8 +96,14 @@ class PostMedia(models.Model):
 
 
 class PostLike(models.Model):
+    """A member's vote on a post: an upvote (the original "like") or a downvote."""
+
+    UP, DOWN = 1, -1
+    VALUES = ((UP, 'Upvote'), (DOWN, 'Downvote'))
+
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='likes')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    value = models.SmallIntegerField(choices=VALUES, default=UP)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -100,10 +111,18 @@ class PostLike(models.Model):
 
 
 class PostComment(models.Model):
+    """A comment on a post, or a reply to another comment (up to MAX_DEPTH levels deep)."""
+
+    MAX_DEPTH = 5
+
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='comments')
+    parent = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True, related_name='replies')
+    depth = models.PositiveSmallIntegerField(default=0)
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
     text = models.TextField()
     is_hidden = models.BooleanField(default=False)
+    # Deleted comments that still have replies stay as a "[deleted]" placeholder so the thread holds together.
+    is_deleted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
