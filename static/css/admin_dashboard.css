@@ -25,6 +25,8 @@ a { color: var(--amber-ink); }
 .rail-brand { display: flex; align-items: center; gap: .7rem; color: #fff; font-weight: 800; font-size: 1.35rem; text-decoration: none; }
 .rail-brand i { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: var(--gold); color: #17150f; flex: none; }
 .rail-brand b { color: var(--gold); }
+.rail-mark { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: linear-gradient(135deg, #FFD700 0%, #FF8C00 100%); flex: none; }
+.rail-mark img { width: 56%; height: auto; display: block; }
 .rail-label { color: #b5af9f; font-size: .78rem; font-weight: 600; padding: 1rem .8rem .4rem; }
 .rail-link, .rail-link:visited { position: relative; display: flex; align-items: center; gap: .85rem; min-height: 46px; padding: 0 .85rem; margin-bottom: 3px; border-radius: 11px; color: #fff; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .rail-link i { font-size: 1.15rem; width: 24px; text-align: center; color: var(--gold); flex: none; }

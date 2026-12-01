@@ -47,7 +47,7 @@ class MemberAppSettings(models.Model):
         default=True, help_text="Members can post to and read their gym's feed"
     )
     public_feed_enabled = models.BooleanField(
-        default=False, help_text="Members can post to and read the feed shared by all ProFit gyms"
+        default=False, help_text="Members can post to and read the feed shared by all B FIT gyms"
     )
     food_log_enabled = models.BooleanField(default=True)
     trainer_instructions_enabled = models.BooleanField(default=True)

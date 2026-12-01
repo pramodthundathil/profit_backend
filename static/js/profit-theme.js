@@ -1,4 +1,4 @@
-/* ProFit Gym Console — theme + shell behaviour */
+/* B FIT Gym Console — theme + shell behaviour */
 (function () {
     'use strict';
 

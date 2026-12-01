@@ -1,7 +1,7 @@
 """Who sees which posts.
 
 - My gym feed: posts by members of the viewer's gym (gym-only and public ones), if the gym has the feed on.
-- ProFit community feed: public posts from every gym that has the community feed on, if the viewer's gym has it on.
+- B FIT community feed: public posts from every gym that has the community feed on, if the viewer's gym has it on.
 - Authors always see their own posts, including ones waiting for approval or hidden by moderators.
 - Members who blocked each other never see each other's posts or comments.
 """

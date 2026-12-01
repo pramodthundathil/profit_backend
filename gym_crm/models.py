@@ -39,7 +39,7 @@ METHOD_CHOICES = (
 )
 
 ORIGIN_CHOICES = (
-    ('PROFIT', 'ProFit super admin'),
+    ('PROFIT', 'B FIT super admin'),
     ('BYTEBOOT', 'ByteBoot Day CRM'),
 )
 

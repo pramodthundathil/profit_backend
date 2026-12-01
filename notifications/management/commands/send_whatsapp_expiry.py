@@ -62,7 +62,7 @@ class Command(BaseCommand):
 
         for sub in subscriptions:
             member = sub.member
-            gym_name = member.gym.name if (member.gym and member.gym.name) else "PRO-FIT GYM"
+            gym_name = member.gym.name if (member.gym and member.gym.name) else "B FIT"
             customer_name = member.first_name or member.full_name
 
             if dry_run:

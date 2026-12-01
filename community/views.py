@@ -1,4 +1,4 @@
-"""Member app: the gym and ProFit community feeds."""
+"""Member app: the gym and B FIT community feeds."""
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.db.models.functions import Greatest
@@ -69,7 +69,7 @@ class PostCreateView(CommunityView):
         app_settings = request.app_settings
         visibility = serializer.validated_data.get('visibility', Post.GYM)
         if visibility == Post.PUBLIC and not app_settings.public_feed_enabled:
-            return Response({'visibility': ['Your gym has not turned on the ProFit community feed.']}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'visibility': ['Your gym has not turned on the B FIT community feed.']}, status=status.HTTP_400_BAD_REQUEST)
         if visibility == Post.GYM and not app_settings.community_feed_enabled:
             return Response({'visibility': ['Your gym has not turned on the gym feed.']}, status=status.HTTP_400_BAD_REQUEST)
 

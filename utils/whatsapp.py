@@ -157,7 +157,7 @@ def send_member_expiry_whatsapp(member, subscription=None, force=False):
         formatted_expiry = str(target_date)
 
     customer_name = (member.first_name or member.full_name or "Member").strip()
-    gym_name = (member.gym.name if (member.gym and member.gym.name) else "PRO-FIT GYM").strip()
+    gym_name = (member.gym.name if (member.gym and member.gym.name) else "B FIT").strip()
 
     success, msg, _ = send_whatsapp_template(
         recipient=member.mobile_number,

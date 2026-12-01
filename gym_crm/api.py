@@ -18,7 +18,7 @@ def sync_endpoint(view):
     def wrapper(request, *args, **kwargs):
         token = sync.sync_token()
         if not token:
-            return JsonResponse({'error': 'CRM sync is not configured on ProFit.'}, status=503)
+            return JsonResponse({'error': 'CRM sync is not configured on B FIT.'}, status=503)
         sent = (request.headers.get('X-CRM-Sync-Token')
                 or request.headers.get('Authorization', '').removeprefix('Bearer ')).strip()
         if not hmac.compare_digest(sent.encode(), token.encode()):
@@ -109,6 +109,6 @@ def lead_convert(request, data, uid):
 def lead_detach(request, data, uid):
     lead = GymLead.objects.filter(sync_uid=uid).first()
     if not lead:
-        return JsonResponse({'ok': True, 'missing': True})  # never reached ProFit; nothing to close
+        return JsonResponse({'ok': True, 'missing': True})  # never reached B FIT; nothing to close
     followup = services.detach_from_byteboot(lead, staff_name=data.get('staff_name') or '')
     return _result(lead, [followup])

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   ProFit Gym Console — Design System
+   B FIT Gym Console — Design System
    Brand: Gold #FFD700 · Orange #FF8C00 · Ink #141414 (matches the mobile apps)
    Light + dark themes driven by <html data-bs-theme="light|dark">
    ========================================================================== */
@@ -297,6 +297,8 @@ hr { border-color: var(--pf-border); opacity: 1; }
     display: grid; place-items: center; font-size: 20px; font-weight: 800;
     box-shadow: 0 6px 16px -6px rgba(255, 170, 0, .6);
 }
+/* B FIT mark inside a gradient tile (brand-kit "Energy" tile) */
+.bfit-mark { width: 56%; height: auto; display: block; }
 .pf-brand-text { min-width: 0; line-height: 1.2; }
 .pf-brand-name { color: var(--pf-sidebar-text-strong); font-weight: 700; font-size: .98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--pf-font-display); }
 .pf-brand-sub { color: var(--pf-sidebar-active-icon); font-size: .7rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
