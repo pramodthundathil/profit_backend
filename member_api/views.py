@@ -121,7 +121,7 @@ class SendEmailOTPView(APIView):
         serializer = SendOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = serializer.validated_data['email'].strip().lower()
-        reply = Response({'message': 'If this email has a ProFit member login, a code has been sent to it.'})
+        reply = Response({'message': 'If this email has a B FIT member login, a code has been sent to it.'})
 
         member = _login_member_by_email(email)
         if (

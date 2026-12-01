@@ -11,11 +11,11 @@ from . import services
 
 FEATURES = [
     ('member_login_enabled', 'Member app login',
-     "Members whose login you enable can sign in to the ProFit member app. Turning this off signs every member out of the app."),
+     "Members whose login you enable can sign in to the B FIT member app. Turning this off signs every member out of the app."),
     ('community_feed_enabled', 'Gym feed',
      "Members can post their activity and see posts from members of this gym."),
-    ('public_feed_enabled', 'ProFit community feed',
-     "Members can also post to and see the feed shared by all gyms on ProFit. Only their display name is shown there."),
+    ('public_feed_enabled', 'B FIT community feed',
+     "Members can also post to and see the feed shared by all gyms on B FIT. Only their display name is shown there."),
     ('food_log_enabled', 'Food log',
      "Members can log meals with photos, and trainers can review them."),
     ('trainer_instructions_enabled', 'Trainer instructions',

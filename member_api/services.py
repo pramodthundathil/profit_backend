@@ -108,7 +108,7 @@ def enable_login(member, actor=None):
             raise MemberLoginError("App login is already enabled. Use 'Resend credentials' to send a new password.")
         if user.email.lower() != member.email.lower():
             if CustomUser.objects.filter(email__iexact=member.email).exclude(pk=user.pk).exists():
-                raise MemberLoginError("This email address is already used by another ProFit account.")
+                raise MemberLoginError("This email address is already used by another B FIT account.")
             user.email = CustomUser.objects.normalize_email(member.email)
         return _issue_password(member, user, actor)
 
@@ -122,7 +122,7 @@ def enable_login(member, actor=None):
         )
         if not reusable:
             raise MemberLoginError(
-                "This email address is already used by another ProFit account. "
+                "This email address is already used by another B FIT account. "
                 "Use a different email for this member."
             )
         user = existing
@@ -154,7 +154,7 @@ def reset_credentials(member, actor=None):
     _ensure_gym_allows_login(member)
     if user.email.lower() != member.email.lower():
         if CustomUser.objects.filter(email__iexact=member.email).exclude(pk=user.pk).exists():
-            raise MemberLoginError("This email address is already used by another ProFit account.")
+            raise MemberLoginError("This email address is already used by another B FIT account.")
         user.email = CustomUser.objects.normalize_email(member.email)
     _revoke_sessions(user)
     return _issue_password(member, user, actor)

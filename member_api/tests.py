@@ -191,7 +191,7 @@ class WebConsoleTests(TestCase):
 
     def test_settings_page_saves_switches(self):
         response = self.client.get('/v5/member-api/web/settings/')
-        self.assertContains(response, 'ProFit community feed')
+        self.assertContains(response, 'B FIT community feed')
         self.client.post('/v5/member-api/web/settings/', {'member_login_enabled': 'on', 'public_feed_enabled': 'on'})
         saved = MemberAppSettings.objects.get(gym=self.gym)
         self.assertTrue(saved.public_feed_enabled)

@@ -316,7 +316,7 @@ EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True').strip().lower() in ('1', 'tru
 EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
-DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', f'ProFit <{EMAIL_HOST_USER}>' if EMAIL_HOST_USER else 'webmaster@localhost')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', f'B FIT <{EMAIL_HOST_USER}>' if EMAIL_HOST_USER else 'webmaster@localhost')
 
 # Shown in the member app welcome email when set
 MEMBER_APP_DOWNLOAD_URL = os.getenv('MEMBER_APP_DOWNLOAD_URL', '')

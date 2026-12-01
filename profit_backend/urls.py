@@ -14,12 +14,12 @@ from gym_crm import website as crm_website
 # Swagger Configuration
 schema_view = get_schema_view(
     openapi.Info(
-        title="PRO-FIT GYM management",
+        title="B FIT Gym Management",
         default_version='v1',
         description="""
-        # PRO-FIT GYM management Platform API
+        # B FIT Gym Management Platform API
         
-        Complete API documentation for the PRO-FIT GYM management.
+        Complete API documentation for the B FIT Gym Management platform.
         
         ## Features
         - OTP-based authentication

@@ -12,13 +12,13 @@ def send_notification_email(member, title, message):
     if not recipient_email:
         return False
     
-    subject = f"PRO-FIT GYM: {title}"
+    subject = f"B FIT: {title}"
     from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@profitgym.com')
     to_email = [recipient_email]
     
     # We can use a simple template later, for now plain text
     first_name = getattr(member, 'first_name', '')
-    full_message = f"Hello {first_name},\n\n{message}\n\nBest regards,\nPRO-FIT GYM Team"
+    full_message = f"Hello {first_name},\n\n{message}\n\nBest regards,\nB FIT Team"
     
     try:
         send_mail(

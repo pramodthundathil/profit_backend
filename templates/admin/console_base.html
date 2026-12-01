@@ -5,7 +5,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Super Admin{% endblock %} | ProFit</title>
+    <title>{% block title %}Super Admin{% endblock %} | B FIT</title>
+    <link rel="icon" href="{% static 'brand/favicon.ico' %}" sizes="48x48">
+    <link rel="icon" href="{% static 'brand/favicon.svg' %}" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{% static 'brand/apple-touch-icon.png' %}">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -17,7 +20,7 @@
 {% with current=request.resolver_match.url_name %}
 <aside class="rail" id="rail" aria-label="Main menu">
     <div class="rail-top">
-        <a class="rail-brand" href="{% url 'admin-dashboard' %}" aria-label="ProFit dashboard"><i class="bi bi-activity"></i><span class="rail-text">PRO<b>FIT</b></span></a>
+        <a class="rail-brand" href="{% url 'admin-dashboard' %}" aria-label="B FIT dashboard"><span class="rail-mark"><img src="{% static 'brand/bfit-mark-black.svg' %}" alt=""></span><span class="rail-text">B <b>FIT</b></span></a>
         <button type="button" class="rail-close" data-rail-close aria-label="Close menu"><i class="bi bi-x-lg"></i></button>
     </div>
     <nav class="rail-nav">

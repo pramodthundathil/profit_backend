@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>{% block title %}Dashboard | {% firstof gym.name request.user.gym.name "ProFit" %}{% endblock %}</title>
+    <title>{% block title %}Dashboard | {% firstof gym.name request.user.gym.name "B FIT" %}{% endblock %}</title>
     {% include "partials/_theme_head.html" %}
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css">
     {% block extra_head %}{% endblock %}
@@ -20,10 +20,10 @@
         {% elif request.user.gym.logo %}
             <img src="{{ request.user.gym.logo.url }}" alt="{{ request.user.gym.name }} logo" class="pf-brand-logo">
         {% else %}
-            <div class="pf-brand-logo"><i class="bi bi-lightning-charge-fill"></i></div>
+            <div class="pf-brand-logo"><img src="{% static 'brand/bfit-mark-black.svg' %}" alt="" class="bfit-mark"></div>
         {% endif %}
         <div class="pf-brand-text">
-            <div class="pf-brand-name">{% firstof gym.name request.user.gym.name "ProFit Gym" %}</div>
+            <div class="pf-brand-name">{% firstof gym.name request.user.gym.name "B FIT" %}</div>
             <div class="pf-brand-sub">{% if role == 'trainer' %}Trainer Console{% else %}Gym Console{% endif %}</div>
         </div>
     </div>
@@ -131,7 +131,7 @@
             </nav>
             {% endblock %}
         </div>
-        <div class="d-md-none fw-bold text-truncate min-w-0">{% firstof gym.name request.user.gym.name "ProFit" %}</div>
+        <div class="d-md-none fw-bold text-truncate min-w-0">{% firstof gym.name request.user.gym.name "B FIT" %}</div>
 
         <div class="pf-topbar-actions">
             {% if role != 'trainer' %}
@@ -194,7 +194,7 @@
     <header class="pf-public-head">
         <div class="d-flex align-items-center gap-2">
             <div class="pf-brand-logo" style="width:36px;height:36px;font-size:16px;"><i class="bi bi-lightning-charge-fill"></i></div>
-            <strong>{% firstof member.gym.name gym.name "ProFit" %}</strong>
+            <strong>{% firstof member.gym.name gym.name "B FIT" %}</strong>
         </div>
         <button class="pf-icon-btn pf-theme-toggle" type="button" onclick="pfToggleTheme()" aria-label="Toggle dark mode">
             <i class="bi bi-moon-stars-fill"></i><i class="bi bi-sun-fill"></i>

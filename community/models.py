@@ -34,7 +34,7 @@ class SocialProfile(models.Model):
 
 class Post(models.Model):
     GYM, PUBLIC = 'gym', 'public'
-    VISIBILITY = ((GYM, 'My gym'), (PUBLIC, 'ProFit community'))
+    VISIBILITY = ((GYM, 'My gym'), (PUBLIC, 'B FIT community'))
 
     KINDS = (
         ('activity', 'Activity'),
