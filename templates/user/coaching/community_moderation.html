@@ -19,7 +19,7 @@
     <li class="nav-item"><a class="nav-link {% if filter == 'pending' %}active{% endif %}" href="?filter=pending">Waiting for approval <span class="badge bg-secondary ms-1">{{ counts.pending }}</span></a></li>
     <li class="nav-item"><a class="nav-link {% if filter == 'reported' %}active{% endif %}" href="?filter=reported">Reported <span class="badge bg-secondary ms-1">{{ counts.reported }}</span></a></li>
     <li class="nav-item"><a class="nav-link {% if filter == 'hidden' %}active{% endif %}" href="?filter=hidden">Hidden <span class="badge bg-secondary ms-1">{{ counts.hidden }}</span></a></li>
-    <li class="nav-item"><a class="nav-link {% if filter == 'all' %}active{% endif %}" href="?filter=all">All posts</a></li>
+    <li class="nav-item"><a class="nav-link {% if filter == 'all' %}active{% endif %}" href="?filter=all">All posts <span class="badge bg-secondary ms-1">{{ counts.all }}</span></a></li>
 </ul>
 
 {% for post in posts %}
@@ -31,7 +31,7 @@
                 <strong>{% if m %}{{ m.full_name }}{% else %}{{ post.author.email }}{% endif %}</strong>
                 {% if m %}<a href="{% url 'member-detail' m.pk %}" class="small text-muted ms-1">{{ m.member_id }}</a>{% endif %}
                 <div class="small text-muted">
-                    {{ post.get_visibility_display }} · {{ post.created_at|timesince }} ago · {{ post.like_count }} like{{ post.like_count|pluralize }} · {{ post.comment_count }} comment{{ post.comment_count|pluralize }}
+                    {{ post.get_visibility_display }} · {{ post.created_at|timesince }} ago · {{ post.like_count }} upvote{{ post.like_count|pluralize }} · {{ post.downvote_count }} downvote{{ post.downvote_count|pluralize }} · {{ post.comment_count }} comment{{ post.comment_count|pluralize }}
                 </div>
             </div>
             <div>
@@ -71,6 +71,9 @@
 {% empty %}
 <div class="card border-0 shadow-sm"><div class="card-body text-center text-muted py-5">
     <i class="bi bi-check2-all fs-1 d-block mb-2 opacity-25"></i>Nothing here.
+    {% if filter == 'pending' and not features.require_post_approval %}
+    <div class="small mt-2">Posts are published straight away because "Approve posts first" is off in <a href="{% url 'member-app-settings' %}">Member App settings</a>. See every post under <a href="?filter=all">All posts</a>.</div>
+    {% endif %}
 </div></div>
 {% endfor %}
 {% endblock %}

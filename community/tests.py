@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from home.models import CustomUser, GymOffice
 from member_api.models import MemberAppAccount, MemberAppSettings
 from members.models import Member
-from .models import Post, PostLike, SocialProfile, UserBlock
+from .models import Post, PostComment, PostLike, SocialProfile, UserBlock
 
 API = '/v5/member-api/'
 MEDIA = tempfile.mkdtemp()
@@ -138,6 +138,104 @@ class CommunityTests(TestCase):
         self.assertTrue(detail['comments'][0]['can_delete'])  # post author can remove comments on their post
         self.assertEqual(self.asha_client.delete(f'{API}community/comments/{comment["id"]}/').status_code, 204)
         self.assertEqual(Post.objects.get(pk=post_id).comment_count, 0)
+
+    def vote(self, client, post_id, value):
+        return client.post(f'{API}community/posts/{post_id}/vote/', {'value': value}, format='json')
+
+    def test_upvote_downvote_switch_and_clear(self):
+        post_id = self.post(self.asha_client).data['id']
+        self.assertEqual(self.vote(self.ben_client, post_id, 1).data['score'], 1)
+        self.vote(self.ben_client, post_id, 1)  # twice counts once
+        res = self.vote(self.asha_client, post_id, -1).data
+        self.assertEqual((res['like_count'], res['downvote_count'], res['score'], res['my_vote']), (1, 1, 0, -1))
+
+        res = self.vote(self.ben_client, post_id, -1).data  # switch up -> down
+        self.assertEqual((res['like_count'], res['downvote_count'], res['score']), (0, 2, -2))
+        item = self.feed(self.ben_client, 'gym')[0]
+        self.assertEqual((item['my_vote'], item['liked_by_me'], item['score']), (-1, False, -2))
+
+        self.vote(self.ben_client, post_id, 0)
+        self.vote(self.asha_client, post_id, 0)
+        post = Post.objects.get(pk=post_id)
+        self.assertEqual((post.like_count, post.downvote_count), (0, 0))
+        self.assertFalse(PostLike.objects.filter(post=post).exists())
+        self.assertEqual(self.vote(self.ben_client, post_id, 5).status_code, 400)
+
+    def test_old_like_endpoint_is_an_upvote(self):
+        post_id = self.post(self.asha_client).data['id']
+        self.vote(self.ben_client, post_id, -1)
+        # Unliking does not clear a downvote...
+        self.ben_client.delete(f'{API}community/posts/{post_id}/like/')
+        self.assertEqual(Post.objects.get(pk=post_id).downvote_count, 1)
+        # ...and liking turns it into an upvote.
+        res = self.ben_client.post(f'{API}community/posts/{post_id}/like/').data
+        self.assertEqual((res['liked'], res['like_count'], res['downvote_count']), (True, 1, 0))
+
+    def test_cannot_vote_on_post_waiting_for_approval(self):
+        MemberAppSettings.objects.filter(gym=self.gym).update(require_post_approval=True)
+        post_id = self.post(self.asha_client).data['id']
+        self.assertEqual(self.vote(self.asha_client, post_id, 1).status_code, 400)
+
+    def comment(self, client, post_id, text, parent=None):
+        data = {'text': text}
+        if parent:
+            data['parent'] = parent
+        return client.post(f'{API}community/posts/{post_id}/comments/', data, format='json')
+
+    def test_replies_form_a_thread(self):
+        post_id = self.post(self.asha_client).data['id']
+        top = self.comment(self.ben_client, post_id, 'Great form').data
+        reply = self.comment(self.asha_client, post_id, 'Thanks!', parent=top['id']).data
+        self.assertEqual((reply['parent'], reply['depth']), (top['id'], 1))
+
+        detail = self.ben_client.get(f'{API}community/posts/{post_id}/').data
+        self.assertEqual(detail['comment_count'], 2)
+        self.assertEqual([(c['id'], c['parent']) for c in detail['comments']], [(top['id'], None), (reply['id'], top['id'])])
+
+        # A reply must belong to the same post.
+        other_post = self.post(self.asha_client).data['id']
+        self.assertEqual(self.comment(self.ben_client, other_post, 'x', parent=top['id']).status_code, 400)
+
+    def test_reply_depth_is_limited(self):
+        post_id = self.post(self.asha_client).data['id']
+        parent = None
+        for _ in range(PostComment.MAX_DEPTH + 1):
+            parent = self.comment(self.ben_client, post_id, 'deeper', parent=parent).data['id']
+        self.assertFalse(self.ben_client.get(f'{API}community/posts/{post_id}/').data['comments'][-1]['can_reply'])
+        self.assertEqual(self.comment(self.ben_client, post_id, 'too deep', parent=parent).status_code, 400)
+
+    def test_deleting_a_comment_with_replies_leaves_a_placeholder(self):
+        post_id = self.post(self.asha_client).data['id']
+        top = self.comment(self.ben_client, post_id, 'Secret plan').data
+        reply = self.comment(self.asha_client, post_id, 'Nice', parent=top['id']).data
+        self.assertEqual(self.ben_client.delete(f'{API}community/comments/{top["id"]}/').status_code, 204)
+
+        comments = self.asha_client.get(f'{API}community/posts/{post_id}/').data['comments']
+        self.assertEqual(len(comments), 2)
+        self.assertTrue(comments[0]['removed'])
+        self.assertEqual((comments[0]['text'], comments[0]['author']['display_name']), ('[deleted]', '[deleted]'))
+        self.assertFalse(comments[0]['can_reply'])
+        self.assertEqual(Post.objects.get(pk=post_id).comment_count, 1)
+        self.assertEqual(self.comment(self.asha_client, post_id, 'x', parent=top['id']).status_code, 400)
+
+        # Once the last reply goes, the placeholder disappears too.
+        self.asha_client.delete(f'{API}community/comments/{reply["id"]}/')
+        self.assertEqual(self.asha_client.get(f'{API}community/posts/{post_id}/').data['comments'], [])
+
+    def test_blocked_members_comment_becomes_placeholder_only_when_replied_to(self):
+        post_id = self.post(self.asha_client, visibility='public').data['id']
+        lone = self.comment(self.cara_client, post_id, 'hello').data
+        top = self.comment(self.cara_client, post_id, 'question').data
+        self.comment(self.ben_client, post_id, 'answer', parent=top['id'])
+        cara_profile = SocialProfile.for_member(self.cara)
+        self.asha_client.post(f'{API}community/profiles/{cara_profile.pk}/block/')
+
+        comments = self.asha_client.get(f'{API}community/posts/{post_id}/').data['comments']
+        ids = [c['id'] for c in comments]
+        self.assertNotIn(lone['id'], ids)
+        self.assertEqual(comments[0]['id'], top['id'])
+        self.assertEqual(comments[0]['text'], '[removed]')
+        self.assertNotIn('question', str(comments))
 
     def test_three_reports_hide_post(self):
         post_id = self.post(self.asha_client, visibility='public').data['id']

@@ -5,7 +5,8 @@
 - Authors always see their own posts, including ones waiting for approval or hidden by moderators.
 - Members who blocked each other never see each other's posts or comments.
 """
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import IntegerField, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 
 from member_api.models import MemberAppSettings
 from .models import Post, PostLike, UserBlock
@@ -21,7 +22,10 @@ def _with_details(posts, user):
     return (
         posts.select_related('author__member_profile__social_profile', 'gym')
         .prefetch_related('media')
-        .annotate(liked_by_me=Exists(PostLike.objects.filter(post=OuterRef('pk'), user=user)))
+        .annotate(my_vote=Coalesce(
+            Subquery(PostLike.objects.filter(post=OuterRef('pk'), user=user).values('value')[:1]),
+            Value(0), output_field=IntegerField(),
+        ))
     )
 
 

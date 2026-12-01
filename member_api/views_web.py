@@ -387,17 +387,20 @@ def community_moderation(request):
                 media.delete()
             post.delete()
             messages.success(request, "Post deleted.")
-        return redirect(f"{reverse('community-moderation')}?filter={request.POST.get('filter', 'pending')}")
+        return redirect(f"{reverse('community-moderation')}?filter={request.POST.get('filter', 'all')}")
 
-    current = request.GET.get('filter', 'pending')
+    features = MemberAppSettings.for_gym(request.user.gym)
+    # Without approval, posts go live straight away and never wait, so open on all posts instead.
+    default = 'pending' if features.require_post_approval else 'all'
+    current = request.GET.get('filter', default)
     if current not in MODERATION_FILTERS:
-        current = 'pending'
+        current = default
     posts = moderation_filtered(request.user, current).select_related('author__member_profile').prefetch_related('reports')[:60]
     context = {
         'title': 'Community',
         'filter': current,
-        'counts': {key: moderation_filtered(request.user, key).count() for key in ('pending', 'reported', 'hidden')},
+        'counts': {key: moderation_filtered(request.user, key).count() for key in ('pending', 'reported', 'hidden', 'all')},
         'posts': posts,
-        'features': MemberAppSettings.for_gym(request.user.gym),
+        'features': features,
     }
     return render(request, 'user/coaching/community_moderation.html', context)
