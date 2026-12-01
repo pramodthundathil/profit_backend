@@ -124,7 +124,12 @@
                                     </div>
                                 </div>
                                 {% else %}
-                                <span class="text-muted small">No Active Plan</span>
+                                <span class="text-muted small d-block">No Active Plan</span>
+                                {% if request.user.role != 'trainer' or member.assigned_trainer == request.user %}
+                                <a href="{% url 'member-subscription-add' member.id %}" class="btn btn-sm btn-warning fw-semibold mt-1 py-0 px-2" style="font-size:.75rem" title="Add plan, EMI and payment">
+                                    <i class="bi bi-plus-lg"></i> Add plan
+                                </a>
+                                {% endif %}
                                 {% endif %}
                             {% endwith %}
                         </td>

@@ -18,12 +18,13 @@
 {% block content %}
 {% include 'enquiries/_crm_styles.html' %}
 
-{% with conv=request.GET.conversion %}
+{% with conv=request.GET.conversion src=request.GET.source %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <ul class="nav crm-tabs">
-        <li class="nav-item"><a class="nav-link {% if not request.GET or conv == 'False' %}active{% endif %}" href="?conversion=False"><i class="bi bi-hourglass-split"></i> Open Leads</a></li>
-        <li class="nav-item"><a class="nav-link {% if conv == 'True' %}active{% endif %}" href="?conversion=True"><i class="bi bi-trophy"></i> Converted</a></li>
-        <li class="nav-item"><a class="nav-link {% if request.GET and not conv %}active{% endif %}" href="?conversion="><i class="bi bi-collection"></i> All</a></li>
+        <li class="nav-item"><a class="nav-link {% if not request.GET or conv == 'False' and not src %}active{% endif %}" href="?conversion=False"><i class="bi bi-hourglass-split"></i> Open Leads</a></li>
+        <li class="nav-item"><a class="nav-link {% if src == 'online' %}active{% endif %}" href="?source=online&conversion=False"><i class="bi bi-qr-code-scan"></i> Online Enrolments</a></li>
+        <li class="nav-item"><a class="nav-link {% if conv == 'True' and not src %}active{% endif %}" href="?conversion=True"><i class="bi bi-trophy"></i> Converted</a></li>
+        <li class="nav-item"><a class="nav-link {% if request.GET and not conv and not src %}active{% endif %}" href="?conversion="><i class="bi bi-collection"></i> All</a></li>
     </ul>
     <div class="d-flex gap-2">
         <a href="{% url 'enquiries:todays_followups' %}" class="crm-btn crm-btn-dark"><i class="bi bi-telephone-outbound"></i> Follow-ups</a>
@@ -35,7 +36,7 @@
 <!-- Filters -->
 <form method="GET" class="crm-filter mb-4">
     <div class="row g-3 align-items-end">
-        <div class="col-md-6 col-lg-3">
+        <div class="col-md-6 col-lg-2">
             <label class="form-label">Search</label>
             {% render_field filter_form.search class="form-control" placeholder="Name, phone or email" %}
         </div>
@@ -48,6 +49,10 @@
             {{ filter_form.status|add_class:"form-select" }}
         </div>
         <div class="col-6 col-lg-2">
+            <label class="form-label">Source</label>
+            {{ filter_form.source|add_class:"form-select" }}
+        </div>
+        <div class="col-6 col-lg-1">
             <label class="form-label">From</label>
             {{ filter_form.start_date|add_class:"form-control" }}
         </div>
@@ -87,7 +92,8 @@
                             <span class="crm-avatar">{{ enquiry.name|slice:":1" }}</span>
                             <div>
                                 <a href="{% url 'enquiries:enquiry_detail' enquiry.pk %}" class="crm-name">{{ enquiry.name }}</a>
-                                {% if enquiry.age %}<div class="crm-meta">{{ enquiry.age }} yrs</div>{% endif %}
+                                {% if enquiry.is_online %}<span class="chip chip-online ms-1" title="Joined via your online enrolment link"><i class="bi bi-qr-code-scan me-1"></i>Online</span>{% endif %}
+                                <div class="crm-meta">{% if enquiry.age %}{{ enquiry.age }} yrs{% endif %}{% if enquiry.age and enquiry.get_fitness_goal_display %} · {% endif %}{{ enquiry.get_fitness_goal_display }}</div>
                             </div>
                         </div>
                     </td>
@@ -119,6 +125,12 @@
                     </td>
                     <td class="text-end text-nowrap">
                         <a href="tel:{{ enquiry.phone_number }}" class="icon-btn call" title="Call"><i class="bi bi-telephone"></i></a>
+                        {% if enquiry.is_online and enquiry.is_open %}
+                        <form method="post" action="{% url 'enquiries:enrollment_approve' enquiry.pk %}" class="d-inline" onsubmit="return confirm('Add {{ enquiry.name|escapejs }} as a member? You will then add their plan, EMI and payment.');">
+                            {% csrf_token %}
+                            <button type="submit" class="icon-btn" style="background:var(--pf-gradient);border:0" title="Approve &amp; add member"><i class="bi bi-person-check"></i></button>
+                        </form>
+                        {% endif %}
                         {% if not enquiry.conversion %}
                         <button type="button" class="icon-btn" onclick="openQuickUpdate({{ enquiry.pk }}, '{{ enquiry.name|escapejs }}')" title="Log follow-up"><i class="bi bi-pencil-square"></i></button>
                         {% endif %}

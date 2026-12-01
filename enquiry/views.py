@@ -108,7 +108,11 @@ def enquiries_dashboard(request):
         for row in call_rows
     ]
 
+    online_waiting = base_qs.filter(source='online', conversion=False).exclude(
+        status__in=['completed', 'rejected', 'not_required']).count()
+
     context = {
+        'online_waiting': online_waiting,
         'total_enquiries': total_enquiries,
         'converted_enquiries': converted_enquiries,
         'pending_enquiries': pending_enquiries,
@@ -219,6 +223,7 @@ def enquiry_list(request):
     if filter_form.is_valid():
         conversion = filter_form.cleaned_data.get('conversion')
         status = filter_form.cleaned_data.get('status')
+        source = filter_form.cleaned_data.get('source')
         search = filter_form.cleaned_data.get('search')
         start_date = filter_form.cleaned_data.get('start_date')
         end_date = filter_form.cleaned_data.get('end_date')
@@ -227,6 +232,8 @@ def enquiry_list(request):
             enquiries = enquiries.filter(conversion=(conversion == 'True'))
         if status:
             enquiries = enquiries.filter(status=status)
+        if source:
+            enquiries = enquiries.filter(source=source)
         if start_date:
             enquiries = enquiries.filter(date_created__gte=start_date)
         if end_date:
@@ -242,7 +249,7 @@ def enquiry_list(request):
              enquiries = enquiries.filter(conversion=False)
 
     context = {
-        'enquiries': enquiries,
+        'enquiries': enquiries.select_related('preferred_branch'),
         'filter_form': filter_form,
         'total_enquiries': enquiries.count(),
         'today': timezone.now().date(),
@@ -302,8 +309,8 @@ def enquiry_update(request, pk):
     return render(request, 'enquiries/enquiry_form.html', {'form': form, 'enquiry': enquiry, 'title': 'Update Enquiry'})
 
 
-def _create_member_from_enquiry(gym, enquiry):
-    """Helper method to create a member from a converted enquiry"""
+def _create_member_from_enquiry(gym, enquiry, branch=None):
+    """Create a member from a converted enquiry, carrying over what the lead told us."""
     names = enquiry.name.split()
     first_name = names[0] if names else "Unknown"
     last_name = " ".join(names[1:]) if len(names) > 1 else ""
@@ -321,11 +328,17 @@ def _create_member_from_enquiry(gym, enquiry):
         
     member = Member.objects.create(
         gym=gym,
+        branch=branch if branch is not None else enquiry.preferred_branch,
         first_name=first_name,
         last_name=last_name,
         mobile_number=mobile,
         email=enquiry.email,
-        gender="Other",
+        gender=enquiry.gender or "Other",
+        date_of_birth=enquiry.date_of_birth,
+        address=enquiry.address or None,
+        emergency_contact_name=enquiry.emergency_contact_name or None,
+        emergency_contact_number=enquiry.emergency_contact_number or None,
+        medical_history=enquiry.medical_notes or None,
         registration_date=timezone.now().date()
     )
     return member

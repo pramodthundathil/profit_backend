@@ -9,6 +9,7 @@ from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 from home import views_admin
 from gym_crm import website as crm_website
+from enquiry import views_online as enquiry_online
 
 
 # Swagger Configuration
@@ -77,6 +78,9 @@ urlpatterns = [
     path('v3/utils/', include('utils.urls')),
     path('v4/notifications/', include('notifications.urls')),
     path('enquiries/', include('enquiry.urls')),
+    # Public: each gym's online enrolment page (opened from its QR code)
+    path('join/<str:token>/', enquiry_online.public_join, name='online-join'),
+    path('join/<str:token>/done/', enquiry_online.public_join_done, name='online-join-done'),
     path('v5/member-api/', include('member_api.urls')),
     
     # path('api/v1/reports/', include('reports.urls')),

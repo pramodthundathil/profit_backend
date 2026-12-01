@@ -1,0 +1,135 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Join QR poster · {{ gym.name }}</title>
+    <link rel="icon" href="{% static 'brand/favicon.svg' %}" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&family=Poppins:wght@600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style id="pageRule">@page { size: A5 portrait; margin: 0; }</style>
+    <style>
+        :root { --gold: #FFD700; --orange: #FF8C00; --energy: linear-gradient(135deg, #FFD700 0%, #FF8C00 100%); --ink: #17150F; }
+        * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        html, body { margin: 0; }
+        body { background: #E9E7E0; font-family: Inter, system-ui, sans-serif; color: var(--ink); }
+
+        /* ---- toolbar (screen only) ---- */
+        .toolbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; padding: 12px 16px; background: #fff; border-bottom: 1px solid #E8E5DC; }
+        .toolbar .label { font-size: .8rem; font-weight: 600; color: #5F5B50; }
+        .seg { display: inline-flex; background: #F1F0EA; border-radius: 10px; padding: 3px; }
+        .seg button { border: 0; background: transparent; font: 600 .82rem Inter, sans-serif; padding: 7px 12px; border-radius: 8px; cursor: pointer; color: #5F5B50; }
+        .seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+        .tbtn { border: 0; border-radius: 10px; padding: 9px 16px; font: 700 .85rem Inter, sans-serif; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; text-decoration: none; }
+        .tbtn.print { background: var(--energy); color: var(--ink); }
+        .tbtn.back { background: #F1F0EA; color: var(--ink); }
+        .hint { width: 100%; text-align: center; font-size: .76rem; color: #5F5B50; }
+        .stage { display: flex; justify-content: center; padding: 28px 16px 48px; }
+
+        /* ---- poster: every size derives from --s (1 = A5) ---- */
+        .poster { --s: 1; width: calc(148mm * var(--s)); height: calc(210mm * var(--s)); background: var(--ink); color: #fff; position: relative; overflow: hidden;
+                  display: flex; flex-direction: column; align-items: center; text-align: center; padding: calc(12mm * var(--s)) calc(11mm * var(--s)) 0;
+                  border-radius: calc(6mm * var(--s)); box-shadow: 0 30px 60px -30px rgba(0,0,0,.5); }
+        .poster.a4 { --s: 1.4189; }
+        .poster::before, .poster::after { content: ""; position: absolute; border-radius: 50%; background: var(--energy); }
+        .poster::before { width: calc(120mm * var(--s)); height: calc(120mm * var(--s)); top: calc(-72mm * var(--s)); right: calc(-48mm * var(--s)); opacity: .22; }
+        .poster::after { width: calc(80mm * var(--s)); height: calc(80mm * var(--s)); bottom: calc(-46mm * var(--s)); left: calc(-40mm * var(--s)); opacity: .14; }
+        .poster > * { position: relative; z-index: 1; }
+
+        .brand-row { display: flex; align-items: center; gap: calc(4mm * var(--s)); max-width: 100%; }
+        .logo { width: calc(18mm * var(--s)); height: calc(18mm * var(--s)); border-radius: calc(4.5mm * var(--s)); background: #fff; flex-shrink: 0; display: grid; place-items: center; overflow: hidden; }
+        .logo img { width: 100%; height: 100%; object-fit: contain; padding: calc(1.6mm * var(--s)); }
+        .logo span { font: 800 calc(10mm * var(--s)) Poppins, sans-serif; background: var(--energy); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .gym-name { font: 800 calc(9mm * var(--s)) / 1.05 Poppins, sans-serif; letter-spacing: -.02em; text-align: left; overflow-wrap: anywhere; }
+        .headline { margin-top: calc(4mm * var(--s)); font-size: calc(4mm * var(--s)); color: rgba(255,255,255,.75); max-width: 90%; }
+
+        .cta { margin-top: calc(7mm * var(--s)); display: inline-flex; align-items: center; gap: calc(2mm * var(--s)); padding: calc(2.2mm * var(--s)) calc(6mm * var(--s));
+               border-radius: 999px; background: var(--energy); color: var(--ink); font: 800 calc(5.2mm * var(--s)) Poppins, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+        .qr-frame { margin-top: calc(5mm * var(--s)); padding: calc(1.4mm * var(--s)); border-radius: calc(6mm * var(--s)); background: var(--energy); }
+        .qr { width: calc(80mm * var(--s)); height: calc(80mm * var(--s)); background: #fff; border-radius: calc(4.8mm * var(--s)); padding: calc(5mm * var(--s)); }
+        .qr svg { width: 100%; height: 100%; display: block; }
+        .url { margin-top: calc(3.5mm * var(--s)); font: 600 calc(3.3mm * var(--s)) Inter, sans-serif; color: rgba(255,255,255,.7); overflow-wrap: anywhere; max-width: 100%; }
+        .url b { color: var(--gold); font-weight: 600; }
+
+        .steps { margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(3mm * var(--s)); width: 100%; }
+        .step { display: flex; flex-direction: column; align-items: center; gap: calc(1.5mm * var(--s)); font: 600 calc(3.2mm * var(--s)) / 1.2 Inter, sans-serif; color: rgba(255,255,255,.85); }
+        .step i { width: calc(9mm * var(--s)); height: calc(9mm * var(--s)); border-radius: calc(2.6mm * var(--s)); display: grid; place-items: center; background: rgba(255,215,0,.12); color: var(--gold); font-size: calc(4.6mm * var(--s)); }
+
+        .footer { margin-top: calc(6mm * var(--s)); width: calc(100% + 22mm * var(--s)); padding: calc(3mm * var(--s)) 0 calc(3.4mm * var(--s)); border-top: 1px solid rgba(255,255,255,.1);
+                  display: flex; align-items: center; justify-content: center; gap: calc(2mm * var(--s)); font: 500 calc(2.6mm * var(--s)) Inter, sans-serif; color: rgba(255,255,255,.55); }
+        .footer img { height: calc(4.6mm * var(--s)); width: auto; }
+
+        /* ---- square sticker: logo, name, QR and a tiny B FIT tag ---- */
+        .poster.sticker { --s: .68; width: 100mm; height: 100mm; border-radius: 8mm; padding: 6mm 6mm 0; }
+        .poster.sticker .headline, .poster.sticker .steps, .poster.sticker .url { display: none; }
+        .poster.sticker .brand-row { gap: 2.5mm; }
+        .poster.sticker .logo { width: 10mm; height: 10mm; border-radius: 2.6mm; }
+        .poster.sticker .gym-name { font-size: 5.4mm; }
+        .poster.sticker .cta { margin-top: 3mm; font-size: 3.4mm; padding: 1.4mm 4mm; }
+        .poster.sticker .qr-frame { margin-top: 3mm; }
+        .poster.sticker .qr { width: 52mm; height: 52mm; padding: 3mm; }
+        .poster.sticker .footer { margin-top: auto; width: calc(100% + 12mm); padding: 2mm 0 2.4mm; font-size: 2.2mm; }
+        .poster.sticker .footer img { height: 3.4mm; }
+
+        @media print {
+            body { background: #fff; }
+            .toolbar { display: none; }
+            .stage { padding: 0; }
+            .poster { box-shadow: none; border-radius: 0; }
+            .poster.sticker { border-radius: 8mm; margin: 10mm auto; }
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <a class="tbtn back" href="{% url 'enquiries:online_enrollment' %}"><i class="bi bi-arrow-left"></i> Back</a>
+        <span class="label">Size</span>
+        <div class="seg" role="group" aria-label="Poster size">
+            <button type="button" data-size="a5" class="on">A5 poster</button>
+            <button type="button" data-size="a4">A4 poster</button>
+            <button type="button" data-size="sticker">Sticker 10 cm</button>
+        </div>
+        <button type="button" class="tbtn print" onclick="window.print()"><i class="bi bi-printer-fill"></i> Print / Save PDF</button>
+        <div class="hint">Tip: in the print dialog choose the same paper size, set margins to "None" and turn on "Background graphics".</div>
+    </div>
+
+    <div class="stage">
+        <article class="poster" id="poster">
+            <div class="brand-row">
+                <div class="logo">{% if gym.logo %}<img src="{{ gym.logo.url }}" alt="">{% else %}<span>{{ gym.name|slice:":1"|upper }}</span>{% endif %}</div>
+                <div class="gym-name">{{ gym.name }}</div>
+            </div>
+            <div class="headline">{{ link.display_headline }}</div>
+
+            <div class="cta"><i class="bi bi-qr-code-scan"></i> Scan to join</div>
+            <div class="qr-frame"><div class="qr">{{ qr_svg|safe }}</div></div>
+            <div class="url">or visit <b>{{ short_url }}</b></div>
+
+            <div class="steps">
+                <div class="step"><i class="bi bi-phone"></i>Scan the code</div>
+                <div class="step"><i class="bi bi-pencil-square"></i>Fill your details</div>
+                <div class="step"><i class="bi bi-telephone-inbound"></i>We call you back</div>
+            </div>
+
+            <div class="footer">Powered by <img src="{% static 'brand/bfit-logo-horizontal-dark.svg' %}" alt="B FIT"></div>
+        </article>
+    </div>
+
+    <script>
+        (function () {
+            var pages = { a5: 'A5 portrait', a4: 'A4 portrait', sticker: 'A4 portrait' };
+            var poster = document.getElementById('poster'), rule = document.getElementById('pageRule');
+            document.querySelectorAll('[data-size]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var size = btn.dataset.size;
+                    document.querySelectorAll('[data-size]').forEach(function (b) { b.classList.toggle('on', b === btn); });
+                    poster.className = 'poster' + (size === 'a5' ? '' : ' ' + size);
+                    rule.textContent = '@page { size: ' + pages[size] + '; margin: 0; }';
+                });
+            });
+        })();
+    </script>
+</body>
+</html>

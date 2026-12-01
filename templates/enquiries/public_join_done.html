@@ -1,0 +1,36 @@
+{% extends 'enquiries/public/_base.html' %}
+
+{% block title %}Thank you · {{ gym.name }}{% endblock %}
+
+{% block extra_css %}
+    .done { text-align: center; padding: 8px 4px; }
+    .tick { width: 72px; height: 72px; border-radius: 50%; background: var(--energy); display: inline-grid; place-items: center; font-size: 2.2rem; color: var(--ink); box-shadow: 0 14px 30px -14px rgba(255,140,0,.9); }
+    .done h2 { font-size: 1.4rem; margin-top: 16px; }
+    .done p { color: var(--ink-2); margin: 8px 0 0; }
+    .steps { list-style: none; padding: 0; margin: 24px 0 0; text-align: left; display: grid; gap: 12px; }
+    .steps li { display: flex; gap: 12px; align-items: flex-start; background: var(--bg); border-radius: 14px; padding: 12px 14px; font-size: .9rem; }
+    .steps i { color: var(--orange); font-size: 1.1rem; margin-top: 1px; }
+    .call { display: inline-flex; align-items: center; gap: 8px; margin-top: 22px; padding: 12px 20px; border-radius: 12px; background: var(--ink); color: #fff; text-decoration: none; font-weight: 600; }
+{% endblock %}
+
+{% block body %}
+<header class="hero">
+    <div class="gym-logo">
+        {% if gym.logo %}<img src="{{ gym.logo.url }}" alt="{{ gym.name }} logo">{% else %}<span class="initial">{{ gym.name|slice:":1"|upper }}</span>{% endif %}
+    </div>
+    <h1>{{ gym.name }}</h1>
+</header>
+<main class="wrap">
+    <div class="card done">
+        <span class="tick"><i class="bi bi-check-lg"></i></span>
+        <h2>Thank you{% if first_name %}, {{ first_name }}{% endif %}!</h2>
+        <p>Your enrolment has reached the {{ gym.name }} team.</p>
+        <ul class="steps">
+            <li><i class="bi bi-telephone-inbound-fill"></i><span>Our team will call you shortly to help you choose a plan.</span></li>
+            <li><i class="bi bi-credit-card-2-front-fill"></i><span>Pay at the gym, in full or in instalments, as agreed with the team.</span></li>
+            <li><i class="bi bi-person-badge-fill"></i><span>You'll get your Member ID once your membership is active.</span></li>
+        </ul>
+        {% if gym.phone %}<a class="call" href="tel:{{ gym.phone }}"><i class="bi bi-telephone-fill"></i> Call {{ gym.name }}</a>{% endif %}
+    </div>
+</main>
+{% endblock %}

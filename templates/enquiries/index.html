@@ -26,6 +26,10 @@
     <a href="{% url 'enquiries:enquiry_list' %}" class="crm-btn crm-btn-dark">
         <i class="bi bi-list-ul"></i> All Enquiries
     </a>
+    <a href="{% url 'enquiries:enquiry_list' %}?source=online&conversion=False" class="crm-btn crm-btn-dark">
+        <i class="bi bi-qr-code-scan"></i> Online Enrolments
+        {% if online_waiting > 0 %}<span class="count-pill">{{ online_waiting }}</span>{% endif %}
+    </a>
     <a href="{% url 'enquiries:enquiry_create' %}" class="crm-btn crm-btn-gold ms-md-auto">
         <i class="bi bi-plus-lg"></i> New Enquiry
     </a>

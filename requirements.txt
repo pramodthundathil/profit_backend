@@ -39,3 +39,4 @@ uritemplate==4.2.0
 urllib3==2.6.3
 whitenoise==6.11.0
 python-dotenv>=1.0.0
+segno==1.6.6

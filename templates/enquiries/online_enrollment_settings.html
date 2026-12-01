@@ -1,0 +1,159 @@
+{% extends 'user/base.html' %}
+
+{% block title %}Online Enrolment | {% firstof request.user.gym.name "B FIT" %}{% endblock %}
+{% block header_title %}Online Enrolment{% endblock %}
+{% block header_subtitle %}Your gym's join link and QR code. New members sign up online and land in your CRM.{% endblock %}
+
+{% block breadcrumb %}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb mb-1">
+        <li class="breadcrumb-item"><a href="{% url 'user-dashboard' %}" class="text-decoration-none text-muted">Home</a></li>
+        <li class="breadcrumb-item"><a href="{% url 'gym-config-list' %}" class="text-decoration-none text-muted">Settings</a></li>
+        <li class="breadcrumb-item active" aria-current="page">Online Enrolment</li>
+    </ol>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% include 'enquiries/_crm_styles.html' %}
+<style>
+    .oe-status { display: inline-flex; align-items: center; gap: 6px; font-size: .74rem; font-weight: 700; padding: 4px 10px; border-radius: 20px; }
+    .oe-status.live { background: var(--pf-success-soft); color: var(--pf-success); }
+    .oe-status.paused { background: var(--pf-warning-soft); color: var(--pf-warning); }
+    .oe-status .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .oe-link { display: flex; gap: 8px; }
+    .oe-link input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; background: var(--pf-surface-2); }
+    .oe-qr { background: #fff; border-radius: 18px; padding: 18px; border: 1px solid var(--pf-border); max-width: 260px; margin: 0 auto; position: relative; }
+    .oe-qr svg { width: 100%; height: auto; display: block; }
+    .oe-qr.paused svg { opacity: .25; }
+    .oe-qr .paused-tag { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; color: var(--pf-warning); }
+    .oe-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+    .oe-steps li { display: flex; gap: 12px; align-items: flex-start; font-size: .875rem; }
+    .oe-steps .n { width: 28px; height: 28px; border-radius: 8px; background: var(--pf-gradient); color: #141414; font-weight: 800; display: grid; place-items: center; flex-shrink: 0; font-size: .8rem; }
+    .oe-steps b { display: block; }
+    .oe-steps span { color: var(--pf-text-2); }
+</style>
+
+<!-- Stats -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3"><div class="mini-stat"><div class="k">Online enrolments</div><div class="v">{{ stats.total }}</div></div></div>
+    <div class="col-6 col-xl-3"><div class="mini-stat"><div class="k">This month</div><div class="v">{{ stats.this_month }}</div></div></div>
+    <div class="col-6 col-xl-3"><div class="mini-stat"><div class="k">Waiting for review</div><div class="v">{% if stats.waiting %}<a href="{% url 'enquiries:enquiry_list' %}?source=online&conversion=False" class="text-decoration-none">{{ stats.waiting }} <i class="bi bi-arrow-right-short"></i></a>{% else %}0{% endif %}</div></div></div>
+    <div class="col-6 col-xl-3"><div class="mini-stat"><div class="k">Became members</div><div class="v">{{ stats.converted }}</div></div></div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="crm-panel mb-4">
+            <div class="crm-panel-head">
+                <span><i class="bi bi-link-45deg me-2"></i>Join link</span>
+                {% if link.is_active %}<span class="oe-status live"><span class="dot"></span>Live</span>{% else %}<span class="oe-status paused"><span class="dot"></span>Paused</span>{% endif %}
+            </div>
+            <div class="crm-panel-body">
+                <p class="small text-muted mb-2">Share this link on WhatsApp, Instagram or your website. It is unique to {{ request.user.gym.name }}.</p>
+                <div class="oe-link mb-3">
+                    <input type="text" class="form-control" id="joinUrl" value="{{ public_url }}" readonly onclick="this.select()">
+                    <button type="button" class="crm-btn crm-btn-dark" id="copyBtn"><i class="bi bi-clipboard"></i> Copy</button>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{{ public_url }}" target="_blank" rel="noopener" class="crm-btn crm-btn-dark"><i class="bi bi-box-arrow-up-right"></i> Open join page</a>
+                    <a href="https://wa.me/?text={{ 'Join '|urlencode }}{{ request.user.gym.name|urlencode }}{{ ' online: '|urlencode }}{{ public_url|urlencode }}" target="_blank" rel="noopener" class="crm-btn crm-btn-dark"><i class="bi bi-whatsapp"></i> Share on WhatsApp</a>
+                </div>
+
+                <hr class="my-4">
+                <form method="post">
+                    {% csrf_token %}
+                    <label for="{{ form.headline.id_for_label }}" class="form-label fw-semibold">Headline</label>
+                    <div class="d-flex gap-2">
+                        <input type="text" name="headline" id="{{ form.headline.id_for_label }}" maxlength="80" class="form-control" value="{{ form.headline.value|default:'' }}" placeholder="{{ link.DEFAULT_HEADLINE }}" {% if not can_edit %}disabled{% endif %}>
+                        {% if can_edit %}<button type="submit" class="crm-btn crm-btn-gold"><i class="bi bi-check2"></i> Save</button>{% endif %}
+                    </div>
+                    <div class="form-text">Shown under your gym name on the join page and the poster.</div>
+                </form>
+
+                {% if can_edit %}
+                <hr class="my-4">
+                <div class="d-flex flex-wrap gap-2">
+                    <form method="post" action="{% url 'enquiries:online_enrollment_toggle' %}">
+                        {% csrf_token %}
+                        {% if link.is_active %}
+                        <button type="submit" class="crm-btn crm-btn-dark"><i class="bi bi-pause-circle"></i> Pause enrolment</button>
+                        {% else %}
+                        <button type="submit" class="crm-btn crm-btn-gold"><i class="bi bi-play-circle"></i> Resume enrolment</button>
+                        {% endif %}
+                    </form>
+                    <form method="post" action="{% url 'enquiries:online_enrollment_regenerate' %}"
+                          onsubmit="return confirm('Create a new link and QR code?\n\nThe current link and every printed QR code will stop working.');">
+                        {% csrf_token %}
+                        <button type="submit" class="crm-btn crm-btn-dark text-danger"><i class="bi bi-arrow-repeat"></i> New link &amp; QR</button>
+                    </form>
+                </div>
+                <div class="form-text mt-2">Pause to stop new sign-ups for a while. Create a new link only if the old one is being misused; printed posters will need replacing.</div>
+                {% else %}
+                <div class="small text-muted"><i class="bi bi-lock me-1"></i>Only the gym owner can pause enrolment or create a new link.</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="crm-panel">
+            <div class="crm-panel-head"><span><i class="bi bi-signpost-split me-2"></i>How it works</span></div>
+            <div class="crm-panel-body">
+                <ol class="oe-steps">
+                    <li><span class="n">1</span><div><b>Member scans the QR or opens the link</b><span>They fill in their name, phone, goal and health details. No login or payment needed.</span></div></li>
+                    <li><span class="n">2</span><div><b>It lands in your CRM as an online enrolment</b><span>Marked <span class="chip chip-online">Online</span> and due for follow-up today.</span></div></li>
+                    <li><span class="n">3</span><div><b>Staff or admin decides</b><span>Open the enquiry and choose <b class="d-inline">Approve &amp; add member</b> or <b class="d-inline">Decline</b>.</span></div></li>
+                    <li><span class="n">4</span><div><b>Add the plan, EMI and payment</b><span>Approving creates the member and opens Add Subscription, where you set the plan, instalments and first payment.</span></div></li>
+                </ol>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="crm-panel">
+            <div class="crm-panel-head"><span><i class="bi bi-qr-code me-2"></i>QR code</span></div>
+            <div class="crm-panel-body text-center">
+                <div class="oe-qr {% if not link.is_active %}paused{% endif %}">
+                    {{ qr_svg|safe }}
+                    {% if not link.is_active %}<div class="paused-tag">PAUSED</div>{% endif %}
+                </div>
+                <a href="{% url 'enquiries:online_enrollment_poster' %}" target="_blank" class="crm-btn crm-btn-gold w-100 justify-content-center mt-4"><i class="bi bi-printer"></i> Printable poster &amp; sticker</a>
+                <div class="d-flex gap-2 mt-2">
+                    <a href="{% url 'enquiries:online_enrollment_qr' 'png' %}" class="crm-btn crm-btn-dark flex-fill justify-content-center"><i class="bi bi-download"></i> PNG</a>
+                    <a href="{% url 'enquiries:online_enrollment_qr' 'svg' %}" class="crm-btn crm-btn-dark flex-fill justify-content-center"><i class="bi bi-download"></i> SVG</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="crm-panel mt-4">
+            <div class="crm-panel-head"><span><i class="bi bi-image me-2"></i>Gym logo</span></div>
+            <div class="crm-panel-body">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="crm-avatar flex-shrink-0" style="width:64px;height:64px;border-radius:16px;overflow:hidden;background:#fff;border:1px solid var(--pf-border);font-size:1.6rem">
+                        {% if request.user.gym.logo %}<img src="{{ request.user.gym.logo.url }}" alt="" style="width:100%;height:100%;object-fit:contain;padding:6px">{% else %}{{ request.user.gym.name|slice:":1"|upper }}{% endif %}
+                    </div>
+                    <div class="small text-muted">Shown with <b>{{ request.user.gym.name }}</b> on the join page and the poster. A square PNG with a transparent or white background works best.</div>
+                </div>
+                {% if can_edit %}
+                <form method="post" action="{% url 'enquiries:online_enrollment_logo' %}" enctype="multipart/form-data" class="d-flex gap-2 mt-3">
+                    {% csrf_token %}
+                    <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" class="form-control" required>
+                    <button type="submit" class="crm-btn crm-btn-dark"><i class="bi bi-upload"></i> Upload</button>
+                </form>
+                <div class="form-text">PNG, JPG or WebP, up to 2 MB.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.getElementById('copyBtn').addEventListener('click', function () {
+        var input = document.getElementById('joinUrl'), btn = this;
+        var done = function () { btn.innerHTML = '<i class="bi bi-check2"></i> Copied'; setTimeout(function () { btn.innerHTML = '<i class="bi bi-clipboard"></i> Copy'; }, 1800); };
+        if (navigator.clipboard) { navigator.clipboard.writeText(input.value).then(done); }
+        else { input.select(); document.execCommand('copy'); done(); }
+    });
+</script>
+{% endblock %}

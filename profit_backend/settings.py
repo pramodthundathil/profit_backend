@@ -321,6 +321,10 @@ DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', f'B FIT <{EMAIL_HOST_USER}>
 # Shown in the member app welcome email when set
 MEMBER_APP_DOWNLOAD_URL = os.getenv('MEMBER_APP_DOWNLOAD_URL', '')
 
+# Public address used in each gym's online enrolment link and QR code,
+# e.g. https://app.bfit.in. Leave empty to use the address the console was opened on.
+PUBLIC_BASE_URL = os.getenv('PUBLIC_BASE_URL', '').rstrip('/')
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # ============================================================================

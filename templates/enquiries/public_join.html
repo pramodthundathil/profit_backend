@@ -1,0 +1,125 @@
+{% extends 'enquiries/public/_base.html' %}
+{% load widget_tweaks %}
+
+{% block extra_css %}
+    .section { margin-top: 26px; }
+    .section:first-of-type { margin-top: 0; }
+    .section-title { display: flex; align-items: center; gap: 10px; font-family: Poppins, sans-serif; font-weight: 700; font-size: 1rem; margin-bottom: 14px; }
+    .section-title .num { width: 26px; height: 26px; border-radius: 8px; background: var(--energy); display: grid; place-items: center; font-size: .78rem; color: var(--ink); }
+    .section-title small { font-family: Inter, sans-serif; font-weight: 500; color: var(--ink-2); font-size: .78rem; margin-left: auto; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .field { min-width: 0; }
+    @media (min-width: 520px) { .grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+    .field label { display: block; font-size: .84rem; font-weight: 600; margin-bottom: 6px; }
+    .field label .req { color: var(--orange); }
+    .field input, .field select, .field textarea {
+        width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: #fff;
+        border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; outline: none; transition: border-color .15s, box-shadow .15s;
+        -webkit-appearance: none; appearance: none;
+    }
+    .field select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%235F5B50' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; padding-right: 36px; }
+    .field textarea { resize: vertical; min-height: 56px; }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--orange); box-shadow: 0 0 0 4px rgba(255,140,0,.14); }
+    .field.has-error input, .field.has-error select, .field.has-error textarea { border-color: var(--bad); }
+    .err { color: var(--bad); font-size: .8rem; margin-top: 5px; }
+    .alert { background: #FDECEA; color: var(--bad); border-radius: 12px; padding: 12px 14px; font-size: .88rem; margin-bottom: 18px; }
+    .consent { display: flex; gap: 12px; align-items: flex-start; margin-top: 24px; font-size: .86rem; color: var(--ink-2); cursor: pointer; }
+    .consent input { width: 20px; height: 20px; accent-color: var(--orange); flex-shrink: 0; margin-top: 2px; }
+    .submit { width: 100%; margin-top: 20px; border: 0; border-radius: 14px; padding: 16px; font: 700 1.02rem Poppins, sans-serif; color: var(--ink); background: var(--energy); box-shadow: 0 12px 24px -12px rgba(255,140,0,.8); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .submit:disabled { opacity: .7; cursor: wait; }
+    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+    .note { font-size: .8rem; color: var(--ink-2); text-align: center; margin-top: 14px; }
+    .closed { text-align: center; padding: 18px 4px; }
+    .closed i { font-size: 2.6rem; color: var(--orange); }
+    .closed h2 { font-size: 1.25rem; margin-top: 10px; }
+    .closed p { color: var(--ink-2); margin: 8px 0 0; }
+{% endblock %}
+
+{% block body %}
+<header class="hero">
+    {% if gym %}
+    <div class="gym-logo">
+        {% if gym.logo %}<img src="{{ gym.logo.url }}" alt="{{ gym.name }} logo">{% else %}<span class="initial">{{ gym.name|slice:":1"|upper }}</span>{% endif %}
+    </div>
+    <h1>{{ gym.name }}</h1>
+    {% if not closed %}<div class="eyebrow">Online enrolment</div>
+    <p>{{ link.display_headline }}</p>{% endif %}
+    {% else %}
+    <h1>Online enrolment</h1>
+    {% endif %}
+</header>
+
+<main class="wrap">
+    <div class="card">
+    {% if closed %}
+        <div class="closed">
+            <i class="bi bi-door-closed"></i>
+            {% if gym %}
+            <h2>Online enrolment is paused</h2>
+            <p>{{ gym.name }} isn't taking online sign-ups right now.{% if gym.phone %} Call <a href="tel:{{ gym.phone }}">{{ gym.phone }}</a> or{% else %} Please{% endif %} visit the front desk to join.</p>
+            {% else %}
+            <h2>This link doesn't work</h2>
+            <p>The QR code or link may be old. Ask the gym for their latest join link.</p>
+            {% endif %}
+        </div>
+    {% else %}
+        <form method="post" novalidate id="joinForm">
+            {% csrf_token %}
+            {% if form.non_field_errors %}<div class="alert">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>{% endif %}
+            {% if form.errors and not form.non_field_errors %}<div class="alert">Please check the highlighted fields.</div>{% endif %}
+            <div class="hp" aria-hidden="true"><label>Leave empty {{ form.website }}</label></div>
+
+            <section class="section">
+                <div class="section-title"><span class="num">1</span>About you</div>
+                <div class="grid">
+                    {% include 'enquiries/public/_field.html' with field=form.name required=True %}
+                    <div class="grid two">
+                        {% include 'enquiries/public/_field.html' with field=form.phone_number required=True %}
+                        {% include 'enquiries/public/_field.html' with field=form.email %}
+                    </div>
+                    <div class="grid two">
+                        {% include 'enquiries/public/_field.html' with field=form.gender required=True %}
+                        {% include 'enquiries/public/_field.html' with field=form.date_of_birth %}
+                    </div>
+                    {% include 'enquiries/public/_field.html' with field=form.address %}
+                </div>
+            </section>
+
+            <section class="section">
+                <div class="section-title"><span class="num">2</span>Your training</div>
+                <div class="grid {% if form.preferred_branch %}two{% endif %}">
+                    {% if form.preferred_branch %}{% include 'enquiries/public/_field.html' with field=form.preferred_branch %}{% endif %}
+                    {% include 'enquiries/public/_field.html' with field=form.fitness_goal %}
+                </div>
+            </section>
+
+            <section class="section">
+                <div class="section-title"><span class="num">3</span>Health &amp; safety <small>Optional</small></div>
+                <div class="grid">
+                    <div class="grid two">
+                        {% include 'enquiries/public/_field.html' with field=form.emergency_contact_name %}
+                        {% include 'enquiries/public/_field.html' with field=form.emergency_contact_number %}
+                    </div>
+                    {% include 'enquiries/public/_field.html' with field=form.medical_notes %}
+                    {% include 'enquiries/public/_field.html' with field=form.message %}
+                </div>
+            </section>
+
+            <label class="consent">
+                {{ form.consent }}
+                <span>I agree that {{ gym.name }} may contact me by phone, WhatsApp or email about my membership and store these details.</span>
+            </label>
+            {% if form.consent.errors %}<div class="err">{{ form.consent.errors.0 }}</div>{% endif %}
+
+            <button type="submit" class="submit" id="joinBtn"><i class="bi bi-lightning-charge-fill"></i> Send my enrolment</button>
+            <div class="note">No payment now. The gym team will call you to pick a plan.</div>
+        </form>
+        <script>
+            document.getElementById('joinForm').addEventListener('submit', function () {
+                var b = document.getElementById('joinBtn'); b.disabled = true; b.textContent = 'Sending…';
+            });
+        </script>
+    {% endif %}
+    </div>
+</main>
+{% endblock %}
